@@ -1598,28 +1598,59 @@ a.primary-btn {
 }
 
 [data-theme='dark'] .preset-btn.is-active {
-  background: var(--accent-solid);
-  color: var(--accent-ink);
-  border-color: var(--accent-solid);
+  background: #464042;
+  color: #f5f2f0;
+  border-color: #5e5659;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 1px 3px rgba(0, 0, 0, 0.35);
+}
+
+.segmented-row.is-locked {
+  opacity: 0.72;
+  pointer-events: none;
+}
+
+.lobby-card.is-guest-view #format-presets-group .setup-group-label::after {
+  content: ' · Host picks';
+  text-transform: none;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--ink-muted);
 }
 
 /* 2x2 Visual Corner Seat Grid (matches board corners) */
 .seats-setup-list {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
+  gap: 8px;
 }
 
 .seat-setup-row {
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  padding: 6px 7px;
-  border-radius: var(--radius-control);
-  border: 1px solid var(--border-subtle);
-  border-top: 3px solid var(--seat-accent, var(--border-strong));
-  background: var(--bg-table);
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px;
+  min-height: 98px;
+  border-radius: 12px;
+  border: 1.5px solid color-mix(in srgb, var(--seat-accent, var(--border-strong)) 38%, var(--border-subtle));
+  background: var(--bg-panel);
   min-width: 0;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+[data-theme='dark'] .seat-setup-row {
+  background: #2b2728;
+  border-color: color-mix(in srgb, var(--seat-accent, #554e51) 34%, #443e40);
+}
+
+.seat-setup-row.is-mine {
+  border-color: var(--seat-accent, var(--accent-solid));
+  background: color-mix(in srgb, var(--seat-accent, var(--accent-solid)) 10%, var(--bg-panel));
+}
+
+[data-theme='dark'] .seat-setup-row.is-mine {
+  border-color: var(--seat-accent, var(--accent-solid));
+  background: color-mix(in srgb, var(--seat-accent, var(--accent-solid)) 11%, #2b2728);
 }
 
 .seat-setup-row--ruby { --seat-accent: var(--ruby-solid); order: 1; }
@@ -1645,8 +1676,15 @@ a.primary-btn {
 
 .seat-setup-row.is-empty {
   border-style: dashed;
-  border-top-style: solid;
-  opacity: 0.9;
+  border-width: 1px;
+  border-color: var(--border-subtle);
+  background: var(--bg-sunken);
+  opacity: 0.85;
+}
+
+[data-theme='dark'] .seat-setup-row.is-empty {
+  border-color: #3f3a3c;
+  background: #1e1b1c;
 }
 
 .seat-card-head {
@@ -1677,26 +1715,47 @@ a.primary-btn {
 
 .seat-kind-pill {
   margin-left: auto;
-  padding: 1px 6px;
+  padding: 2px 7px;
   border-radius: 999px;
-  font-size: 0.75rem;
+  font-size: 0.7rem;
   font-weight: 700;
+  line-height: 1.1;
   border: 1px solid var(--border-subtle);
   background: var(--bg-sunken);
   color: var(--ink-secondary);
   flex-shrink: 0;
 }
 
+.seat-kind-pill.is-you {
+  border-color: color-mix(in srgb, var(--seat-accent, var(--accent-solid)) 60%, transparent);
+  background: color-mix(in srgb, var(--seat-accent, var(--accent-solid)) 20%, var(--bg-sunken));
+  color: var(--ink-primary);
+}
+
 .seat-kind-pill.is-human {
-  border-color: var(--emerald-deep);
-  background: var(--emerald-tint);
-  color: var(--emerald-text);
+  border-color: var(--border-subtle);
+  background: var(--bg-sunken);
+  color: var(--ink-secondary);
 }
 
 .seat-kind-pill.is-bot {
   border-color: var(--sapphire-deep);
   background: var(--sapphire-tint);
   color: var(--sapphire-text);
+}
+
+.seat-card-actions {
+  margin-top: auto;
+}
+
+[data-theme='dark'] .seat-select {
+  background-color: #191617;
+  border-color: #443e40;
+  color: var(--ink-primary);
+}
+
+[data-theme='dark'] .seat-setup-row.is-empty .seat-select {
+  color: var(--ink-muted);
 }
 
 .seat-setup-sub {

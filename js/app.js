@@ -29,10 +29,10 @@ import {
   removePlayer,
   chooseBotMove,
   activeSeatColors,
-} from './ludo-engine.js?v=20261221h';
-import { createBoardRenderer } from './ui-board.js?v=20261221h';
-import { createFree4TalkBridge, ROLE, DISPLAY_MODE } from './free4talk.js?v=20261221h';
-import { createSoundEngine } from './sound.js?v=20261221h';
+} from './ludo-engine.js?v=20261221i';
+import { createBoardRenderer } from './ui-board.js?v=20261221i';
+import { createFree4TalkBridge, ROLE, DISPLAY_MODE } from './free4talk.js?v=20261221i';
+import { createSoundEngine } from './sound.js?v=20261221i';
 
 const STORAGE_THEME = 'royal_ludo_theme';
 const STORAGE_MUTED = 'royal_ludo_muted';
@@ -2544,6 +2544,8 @@ function renderLobbyPanel() {
   const isHost = isAuthority();
   const activeCountNow = activeSeatColors(app.state).length;
   dom.playerCountGroup.hidden = !isHost;
+  dom.formatPresetRow?.classList?.toggle('is-locked', !isHost);
+  dom.lobbyPanel?.classList?.toggle('is-guest-view', !isHost);
   for (const btn of dom.playerCountRow.querySelectorAll('button[data-players]')) {
     const isSel = Number(btn.dataset.players) === activeCountNow;
     btn.classList.toggle('is-active', isSel);
@@ -2662,8 +2664,9 @@ function renderLobbyPanel() {
       continue;
     }
 
+    const isMineSeat = seat.type === 'human' && seat.ownerId === app.me.id;
     const row = document.createElement('div');
-    row.className = `seat-setup-row seat-setup-row--${color}${seat.type === 'empty' ? ' is-empty' : ''}`;
+    row.className = `seat-setup-row seat-setup-row--${color}${seat.type === 'empty' ? ' is-empty' : ''}${isMineSeat ? ' is-mine' : ''}`;
     row.dataset.color = color;
     row.dataset.identity = identityKey;
 
@@ -2682,18 +2685,24 @@ function renderLobbyPanel() {
     head.appendChild(title);
 
     if (app.mode === 'f4t') {
-      const badge = document.createElement('span');
-      badge.className = 'seat-kind-pill';
       if (seat.type === 'human') {
-        badge.textContent = seat.ownerId === app.me.id ? 'You' : 'Player';
-        badge.classList.add('is-human');
+        const badge = document.createElement('span');
+        badge.className = 'seat-kind-pill';
+        if (isMineSeat) {
+          badge.textContent = 'You';
+          badge.classList.add('is-you');
+        } else {
+          const ownerId = findOwnerId();
+          badge.textContent = seat.ownerId === ownerId ? 'Host' : 'Player';
+          badge.classList.add('is-human');
+        }
+        head.appendChild(badge);
       } else if (seat.type === 'bot') {
+        const badge = document.createElement('span');
+        badge.className = 'seat-kind-pill is-bot';
         badge.textContent = 'Bot';
-        badge.classList.add('is-bot');
-      } else {
-        badge.textContent = 'Empty';
+        head.appendChild(badge);
       }
-      head.appendChild(badge);
     }
     row.appendChild(head);
 
