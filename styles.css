@@ -3476,7 +3476,10 @@ body.is-minimized .app-shell {
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  min-height: 16px;
+}
+
+.pod-sub-row:has(.pod-progress:empty):not(:has(.pod-badges)) {
+  display: none;
 }
 
 .corner-pod--right .pod-sub-row {
@@ -3487,6 +3490,10 @@ body.is-minimized .app-shell {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+}
+
+.pod-progress:empty {
+  display: none;
 }
 
 .pod-pip {

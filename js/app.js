@@ -29,10 +29,10 @@ import {
   removePlayer,
   chooseBotMove,
   activeSeatColors,
-} from './ludo-engine.js?v=20261221a';
-import { createBoardRenderer } from './ui-board.js?v=20261221a';
-import { createFree4TalkBridge, ROLE, DISPLAY_MODE } from './free4talk.js?v=20261221a';
-import { createSoundEngine } from './sound.js?v=20261221a';
+} from './ludo-engine.js?v=20261221b';
+import { createBoardRenderer } from './ui-board.js?v=20261221b';
+import { createFree4TalkBridge, ROLE, DISPLAY_MODE } from './free4talk.js?v=20261221b';
+import { createSoundEngine } from './sound.js?v=20261221b';
 
 const STORAGE_THEME = 'royal_ludo_theme';
 const STORAGE_MUTED = 'royal_ludo_muted';
@@ -3245,12 +3245,6 @@ function renderCornerPods() {
         done.className = 'pod-rank-tag';
         done.textContent = `#${rankIdx + 1}`;
         ref.progress.appendChild(done);
-      } else {
-        for (let i = 0; i < totalTokens; i += 1) {
-          const pip = document.createElement('span');
-          pip.className = `pod-pip${i < homeCount ? ' is-home' : ''}`;
-          ref.progress.appendChild(pip);
-        }
       }
     }
 
