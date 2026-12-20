@@ -3140,10 +3140,7 @@ body.is-minimized .app-shell {
 
 /* Reaction picker: single toggle button opens a compact floating tray */
 .react-picker {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+  display: none;
 }
 
 .react-toggle-btn {
@@ -3236,7 +3233,7 @@ body.is-minimized .app-shell {
   gap: 10px;
   width: auto;
   max-width: 100%;
-  padding: 4px 6px 4px 14px;
+  padding: 5px 16px;
   border-radius: 999px;
   background: color-mix(in srgb, var(--bg-panel) 92%, transparent);
   border: 1px solid var(--border-subtle);
@@ -3843,7 +3840,7 @@ body.is-minimized .app-shell {
   }
 
   .app-main.is-pods-layout .turn-card {
-    padding: 4px 6px 4px 12px;
+    padding: 5px 14px;
     gap: 8px;
     flex-direction: row;
     border-radius: 999px;
