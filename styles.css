@@ -3697,3 +3697,71 @@ body.is-minimized .app-shell {
     min-height: 32px;
   }
 }
+
+/* Lobby / Match Players dialog list */
+.lobby-dialog-players {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lobby-dialog-players:empty {
+  display: none;
+}
+
+.lobby-dialog-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: var(--bg-sunken);
+  border: 1px solid var(--border-subtle);
+}
+
+.lobby-dialog-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.lobby-dialog-name {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--ink-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lobby-dialog-sub {
+  font-size: 0.76rem;
+  color: var(--ink-secondary);
+}
+
+.lobby-dialog-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.lobby-kick-btn {
+  border-color: rgba(239, 68, 68, 0.55);
+  color: #fca5a5;
+}
+
+[data-theme='light'] .lobby-kick-btn {
+  color: #b91c1c;
+  border-color: rgba(185, 28, 28, 0.45);
+}
+
+.lobby-kick-btn:hover {
+  background: rgba(239, 68, 68, 0.16);
+  border-color: #ef4444;
+}

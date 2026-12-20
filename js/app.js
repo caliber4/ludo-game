@@ -29,10 +29,10 @@ import {
   removePlayer,
   chooseBotMove,
   activeSeatColors,
-} from './ludo-engine.js?v=20261220zy';
-import { createBoardRenderer } from './ui-board.js?v=20261220zy';
-import { createFree4TalkBridge, ROLE, DISPLAY_MODE } from './free4talk.js?v=20261220zy';
-import { createSoundEngine } from './sound.js?v=20261220zy';
+} from './ludo-engine.js?v=20261220zz';
+import { createBoardRenderer } from './ui-board.js?v=20261220zz';
+import { createFree4TalkBridge, ROLE, DISPLAY_MODE } from './free4talk.js?v=20261220zz';
+import { createSoundEngine } from './sound.js?v=20261220zz';
 
 const STORAGE_THEME = 'royal_ludo_theme';
 const STORAGE_MUTED = 'royal_ludo_muted';
@@ -257,6 +257,9 @@ const dom = {
   btnResetPrefs: document.getElementById('btn-reset-prefs'),
   settingsNote: document.getElementById('settings-note'),
   confirmLobbyDialog: document.getElementById('confirm-lobby-dialog'),
+  confirmLobbyTitle: document.getElementById('confirm-lobby-title'),
+  confirmLobbySub: document.getElementById('confirm-lobby-sub'),
+  confirmLobbyPlayers: document.getElementById('confirm-lobby-players'),
   btnConfirmLobbyYes: document.getElementById('btn-confirm-lobby-yes'),
   btnConfirmLobbyNo: document.getElementById('btn-confirm-lobby-no'),
   formatNote: document.getElementById('format-note'),
@@ -3114,7 +3117,7 @@ function renderCornerPods() {
     const isChamp = isSeatChampion(color);
     const champStreak = isChamp ? app.champion.streak || 1 : 0;
     const seatLabel = sanitizeSeatLabel(seat.label);
-    const identityKey = `${seat.type}:${seat.ownerId || ''}:${seat.replacedOwnerId || ''}:${seatLabel}:${app.mode}:${app.theme}:${isLeft ? 'L' : 'R'}:${isOffline ? 1 : 0}:${showRemoveBtn ? 1 : 0}:${showLeaveBtn ? 1 : 0}:${canReclaim ? 1 : 0}:${canTakeOver ? 1 : 0}:${isMe ? 1 : 0}:${isChamp ? champStreak : 0}`;
+    const identityKey = `${seat.type}:${seat.ownerId || ''}:${seatLabel}:${app.mode}:${app.theme}:${isLeft ? 'L' : 'R'}:${isOffline ? 1 : 0}:${isMe ? 1 : 0}:${isChamp ? champStreak : 0}`;
 
     let ref = cornerPodRefs.get(color);
     if (!ref || ref.pod.dataset.identity !== identityKey) {
@@ -3204,64 +3207,6 @@ function renderCornerPods() {
         youPill.className = 'pod-badge pod-badge--you';
         youPill.textContent = 'You';
         badgesRow.appendChild(youPill);
-      }
-      if (showLeaveBtn) {
-        const leaveBtn = document.createElement('button');
-        leaveBtn.type = 'button';
-        leaveBtn.className = 'pod-action-btn';
-        leaveBtn.textContent = 'Leave';
-        leaveBtn.setAttribute('aria-label', `${getSeatName(color)} leave match`);
-        leaveBtn.addEventListener('click', () => {
-          app.pendingLeaveColor = color;
-          dom.leaveTitle.textContent = 'Leave this match?';
-          dom.leaveSub.textContent = app.state.rules?.teamMode
-            ? 'Your team forfeits and the opposing team wins right away.'
-            : 'Your pieces leave the board and you cannot rejoin this match.';
-          dom.leaveDialog.showModal();
-        });
-        badgesRow.appendChild(leaveBtn);
-      } else if (showRemoveBtn) {
-        const rmBtn = document.createElement('button');
-        rmBtn.type = 'button';
-        rmBtn.className = 'pod-action-btn pod-action-btn--danger';
-        rmBtn.textContent = 'Remove';
-        rmBtn.setAttribute('aria-label', `Remove ${getSeatName(color)} from the match`);
-        rmBtn.addEventListener('click', () => {
-          app.pendingRemoveColor = color;
-          dom.removeTitle.textContent = `Remove ${getSeatName(color)}?`;
-          dom.removeDialog.showModal();
-        });
-        badgesRow.appendChild(rmBtn);
-      } else if (canReclaim) {
-        const reclaimBtn = document.createElement('button');
-        reclaimBtn.type = 'button';
-        reclaimBtn.className = 'pod-action-btn';
-        reclaimBtn.textContent = 'Reclaim';
-        reclaimBtn.setAttribute('aria-label', `Reclaim ${getSeatName(color)} seat from bot`);
-        reclaimBtn.addEventListener('click', () => {
-          if (app.mode === 'f4t' && !isAuthority()) {
-            const ownerId = findOwnerId();
-            if (ownerId) bridge.sendTcp(ownerId, { type: 'RECLAIM_SEAT', color });
-          } else {
-            reclaimSeatFromBot(color, app.me.id);
-          }
-        });
-        badgesRow.appendChild(reclaimBtn);
-      } else if (canTakeOver) {
-        const takeBtn = document.createElement('button');
-        takeBtn.type = 'button';
-        takeBtn.className = 'pod-action-btn';
-        takeBtn.textContent = 'Play';
-        takeBtn.setAttribute('aria-label', `Take over ${getSeatName(color)} bot seat`);
-        takeBtn.addEventListener('click', () => {
-          if (app.mode === 'f4t' && !isAuthority()) {
-            const ownerId = findOwnerId();
-            if (ownerId) bridge.sendTcp(ownerId, { type: 'TAKE_OVER_BOT', color });
-          } else {
-            takeOverBotSeat(color, app.me.id);
-          }
-        });
-        badgesRow.appendChild(takeBtn);
       }
       if (badgesRow.children.length > 0) {
         subRow.appendChild(badgesRow);
@@ -3879,7 +3824,10 @@ function renderAll() {
   dom.lobbyPanel.hidden = isConnecting || !isLobby || hostAway;
   dom.turnPanel.hidden = isConnecting || !isActive || hostAway;
   dom.playersPanel.hidden = isConnecting || !isActive || isPodsMode;
-  dom.btnLobby.hidden = isConnecting || !isActive || !isAuthority();
+  dom.btnLobby.hidden = isConnecting || !isActive || (app.state.phase !== 'playing' && !isAuthority());
+  if (dom.confirmLobbyDialog?.open && app.state.phase === 'playing') {
+    renderLobbyDialogPlayers();
+  }
   dom.btnResync.hidden = isConnecting || app.mode !== 'f4t' || isAuthority();
 
   if (isActive && !isConnecting) {
@@ -4120,11 +4068,181 @@ function performReturnToLobby() {
   if (dom.tableRail) dom.tableRail.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
+function renderLobbyDialogPlayers() {
+  if (!dom.confirmLobbyPlayers) return;
+  const isHost = isAuthority();
+  if (dom.confirmLobbyTitle) {
+    dom.confirmLobbyTitle.textContent = 'Match players';
+  }
+  if (dom.confirmLobbySub) {
+    dom.confirmLobbySub.textContent = isHost
+      ? 'Kick a player, leave the match, or end it for everyone.'
+      : 'Manage your seat or leave the current match.';
+  }
+  if (dom.btnConfirmLobbyYes) {
+    dom.btnConfirmLobbyYes.hidden = !isHost;
+  }
+
+  const active = activeSeatColors(app.state);
+  const presentIds = getPresentParticipantIds();
+  const totalTokens = getFormatTokenCount(app.state);
+  const isViewerSeated =
+    app.mode === 'f4t' &&
+    COLORS.some((c) => app.state.seats[c].type === 'human' && app.state.seats[c].ownerId === app.me.id);
+
+  dom.confirmLobbyPlayers.textContent = '';
+
+  for (const color of active) {
+    const seat = app.state.seats[color];
+    const meta = COLOR_META[color];
+    const rankIdx = app.state.rankings.indexOf(color);
+    const homeCount = getFinishedTokenCount(app.state, color);
+    const isOffline = Boolean(seat.away);
+    const isMe = app.mode === 'f4t' && seat.type === 'human' && seat.ownerId === app.me.id;
+    const seatLabel = sanitizeSeatLabel(seat.label);
+
+    const li = document.createElement('li');
+    li.className = `lobby-dialog-row lobby-dialog-row--${color}`;
+
+    const dot = document.createElement('span');
+    dot.className = `seat-emblem seat-emblem--${color}`;
+    dot.setAttribute('aria-hidden', 'true');
+    dot.innerHTML = renderShapeSvg(meta.shape);
+    li.appendChild(dot);
+
+    const info = document.createElement('div');
+    info.className = 'lobby-dialog-info';
+
+    const nameEl = document.createElement('div');
+    nameEl.className = 'lobby-dialog-name';
+    if (seat.type === 'human' && app.mode === 'f4t' && seat.ownerId && !seatLabel) {
+      const slot = document.createElement('span');
+      slot.className = 'player-name-slot';
+      slot.appendChild(getProfileElement('name', seat.ownerId, 'score'));
+      nameEl.appendChild(slot);
+    } else {
+      nameEl.textContent = seatLabel || (seat.type === 'bot' ? `${meta.name} bot` : getSeatName(color));
+    }
+    info.appendChild(nameEl);
+
+    const sub = document.createElement('div');
+    sub.className = 'lobby-dialog-sub';
+    const statusParts = [rankIdx !== -1 ? `#${rankIdx + 1} finished` : `${homeCount}/${totalTokens} home`];
+    if (isMe) statusParts.push('You');
+    if (isOffline) statusParts.push('Away');
+    sub.textContent = statusParts.join(' · ');
+    info.appendChild(sub);
+
+    li.appendChild(info);
+
+    const actions = document.createElement('div');
+    actions.className = 'lobby-dialog-actions';
+
+    if (isMe && rankIdx === -1) {
+      if (app.mode === 'f4t' && isBotsEnabled()) {
+        const botBtn = document.createElement('button');
+        botBtn.type = 'button';
+        botBtn.className = 'seat-action-btn';
+        botBtn.textContent = 'To Bot';
+        botBtn.addEventListener('click', () => {
+          dom.confirmLobbyDialog.close();
+          if (!isAuthority()) {
+            const ownerId = findOwnerId();
+            if (ownerId) bridge.sendTcp(ownerId, { type: 'HAND_TO_BOT', color });
+          } else {
+            replaceSeatWithBot(color, { reason: 'voluntary' });
+          }
+        });
+        actions.appendChild(botBtn);
+      }
+      const leaveBtn = document.createElement('button');
+      leaveBtn.type = 'button';
+      leaveBtn.className = 'seat-action-btn lobby-kick-btn';
+      leaveBtn.textContent = 'Leave';
+      leaveBtn.setAttribute('aria-label', `${getSeatName(color)} leave match`);
+      leaveBtn.addEventListener('click', () => {
+        dom.confirmLobbyDialog.close();
+        app.pendingLeaveColor = color;
+        dom.leaveTitle.textContent = 'Leave this match?';
+        dom.leaveSub.textContent = app.state.rules?.teamMode
+          ? 'Your team forfeits and the opposing team wins right away.'
+          : 'Your pieces leave the board and you cannot rejoin this match.';
+        dom.leaveDialog.showModal();
+      });
+      actions.appendChild(leaveBtn);
+    } else if (isHost && seat.type === 'human' && !isMe && rankIdx === -1) {
+      if (isOffline && isBotsEnabled()) {
+        const botBtn = document.createElement('button');
+        botBtn.type = 'button';
+        botBtn.className = 'seat-action-btn';
+        botBtn.textContent = 'Use Bot';
+        botBtn.addEventListener('click', () => {
+          dom.confirmLobbyDialog.close();
+          replaceSeatWithBot(color);
+        });
+        actions.appendChild(botBtn);
+      }
+      const kickBtn = document.createElement('button');
+      kickBtn.type = 'button';
+      kickBtn.className = 'seat-action-btn lobby-kick-btn';
+      kickBtn.textContent = 'Kick';
+      kickBtn.setAttribute('aria-label', `Kick ${getSeatName(color)} from the match`);
+      kickBtn.addEventListener('click', () => {
+        dom.confirmLobbyDialog.close();
+        app.pendingRemoveColor = color;
+        dom.removeTitle.textContent = `Kick ${getSeatName(color)}?`;
+        dom.removeDialog.showModal();
+      });
+      actions.appendChild(kickBtn);
+    } else if (seat.type === 'bot' && seat.replacedOwnerId === app.me.id) {
+      const reclaimBtn = document.createElement('button');
+      reclaimBtn.type = 'button';
+      reclaimBtn.className = 'seat-action-btn';
+      reclaimBtn.textContent = 'Reclaim';
+      reclaimBtn.addEventListener('click', () => {
+        dom.confirmLobbyDialog.close();
+        if (app.mode === 'f4t' && !isAuthority()) {
+          const ownerId = findOwnerId();
+          if (ownerId) bridge.sendTcp(ownerId, { type: 'RECLAIM_SEAT', color });
+        } else {
+          reclaimSeatFromBot(color, app.me.id);
+        }
+      });
+      actions.appendChild(reclaimBtn);
+    } else if (
+      app.mode === 'f4t' &&
+      seat.type === 'bot' &&
+      !isViewerSeated &&
+      (!seat.replacedOwnerId || !presentIds.has(seat.replacedOwnerId))
+    ) {
+      const takeBtn = document.createElement('button');
+      takeBtn.type = 'button';
+      takeBtn.className = 'seat-action-btn seat-action-btn--sit';
+      takeBtn.textContent = 'Take over';
+      takeBtn.addEventListener('click', () => {
+        dom.confirmLobbyDialog.close();
+        if (!isAuthority()) {
+          const ownerId = findOwnerId();
+          if (ownerId) bridge.sendTcp(ownerId, { type: 'TAKE_OVER_BOT', color });
+        } else {
+          takeOverBotSeat(color, app.me.id);
+        }
+      });
+      actions.appendChild(takeBtn);
+    }
+
+    if (actions.children.length > 0) {
+      li.appendChild(actions);
+    }
+    dom.confirmLobbyPlayers.appendChild(li);
+  }
+}
+
 dom.btnLobby.addEventListener('click', () => {
-  if (!isAuthority()) return;
   if (app.state.phase === 'playing') {
+    renderLobbyDialogPlayers();
     dom.confirmLobbyDialog.showModal();
-  } else {
+  } else if (isAuthority()) {
     performReturnToLobby();
   }
 });

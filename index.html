@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
     <title>Ludo Pro for Free4Talk</title>
-    <link rel="icon" type="image/png" href="./icon.png?v=20261220zy" />
-    <link rel="stylesheet" href="./styles.css?v=20261220zy" />
+    <link rel="icon" type="image/png" href="./icon.png?v=20261220zz" />
+    <link rel="stylesheet" href="./styles.css?v=20261220zz" />
   </head>
   <body>
     <a class="skip-link" href="#board-heading">Skip to board</a>
@@ -487,11 +487,12 @@
       </div>
     </dialog>
 
-    <!-- Confirm leaving active match back to lobby -->
+    <!-- Confirm leaving active match back to lobby / manage players -->
     <dialog class="app-dialog" id="confirm-lobby-dialog" aria-labelledby="confirm-lobby-title">
       <div class="dialog-body">
-        <h2 class="dialog-title" id="confirm-lobby-title">End this match?</h2>
-        <p class="dialog-sub">Everyone goes back to the lobby and the match is lost.</p>
+        <h2 class="dialog-title" id="confirm-lobby-title">Match players</h2>
+        <p class="dialog-sub" id="confirm-lobby-sub">Kick players or leave the match. Ending sends everyone back to the lobby.</p>
+        <ul class="lobby-dialog-players" id="confirm-lobby-players"></ul>
         <div class="dialog-actions">
           <button type="button" class="danger-btn" id="btn-confirm-lobby-yes">End match</button>
           <button type="button" class="secondary-btn" id="btn-confirm-lobby-no">Keep playing</button>
@@ -523,6 +524,6 @@
 
     <div class="sr-only" id="live-announcer" aria-live="polite" aria-atomic="true"></div>
 
-    <script type="module" src="./js/app.js?v=20261220zy"></script>
+    <script type="module" src="./js/app.js?v=20261220zz"></script>
   </body>
 </html>
