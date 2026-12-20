@@ -29,10 +29,10 @@ import {
   removePlayer,
   chooseBotMove,
   activeSeatColors,
-} from './ludo-engine.js?v=20261220zw';
-import { createBoardRenderer } from './ui-board.js?v=20261220zw';
-import { createFree4TalkBridge, ROLE, DISPLAY_MODE } from './free4talk.js?v=20261220zw';
-import { createSoundEngine } from './sound.js?v=20261220zw';
+} from './ludo-engine.js?v=20261220zy';
+import { createBoardRenderer } from './ui-board.js?v=20261220zy';
+import { createFree4TalkBridge, ROLE, DISPLAY_MODE } from './free4talk.js?v=20261220zy';
+import { createSoundEngine } from './sound.js?v=20261220zy';
 
 const STORAGE_THEME = 'royal_ludo_theme';
 const STORAGE_MUTED = 'royal_ludo_muted';
@@ -976,19 +976,19 @@ function getProfileElement(type, id, styleKey) {
       : '#16202E';
   const isVictory = styleKey === 'victory';
   const isWaiting = styleKey === 'waiting';
-  const avatarPx = isVictory ? '80px' : isPod ? '36px' : isWaiting ? '24px' : '28px';
+  const avatarPx = isVictory ? '80px' : isPod ? '46px' : isWaiting ? '24px' : '28px';
   const node =
     type === 'avatar'
       ? bridge.createClientIframe('avatar', id, { width: avatarPx, height: avatarPx })
       : bridge.createClientIframe('name', id, {
-          fontSize: isTurn ? '18px' : isCorner || isWaiting || isPod ? '12px' : '13px',
+          fontSize: isTurn ? '18px' : isPod ? '13px' : isCorner || isWaiting ? '12px' : '13px',
           fontWeight: isTurn || isCorner || isPod ? '700' : '600',
           color,
-          lineHeight: isTurn ? '24px' : isCorner || isWaiting || isPod ? '16px' : '20px',
+          lineHeight: isTurn ? '24px' : isPod ? '18px' : isCorner || isWaiting ? '16px' : '20px',
           whiteSpace: 'nowrap',
           overflow: 'hidden',
           textOverflow: 'ellipsis',
-          maxWidth: isTurn ? '190px' : isCorner || isPod ? '96px' : isWaiting ? '110px' : '140px',
+          maxWidth: isTurn ? '190px' : isPod ? '128px' : isCorner ? '96px' : isWaiting ? '110px' : '140px',
         });
   iframeCache.set(cacheKey, node);
   return node;
@@ -3042,9 +3042,10 @@ function getRotatedCorner(color) {
   return { isLeft: rx < 7.5, isTop: ry < 7.5 };
 }
 
-function makePodSpacer() {
+function makePodSpacer(slotKey) {
   const spacer = document.createElement('div');
   spacer.className = 'corner-pod-spacer';
+  spacer.dataset.slot = slotKey;
   spacer.setAttribute('aria-hidden', 'true');
   return spacer;
 }
@@ -3060,6 +3061,7 @@ function renderCornerPods() {
     }
     for (const ref of cornerPodRefs.values()) {
       ref.timerTrack.hidden = true;
+      ref.timerSec.textContent = '';
     }
     return;
   }
@@ -3126,8 +3128,8 @@ function renderCornerPods() {
       pod.dataset.color = color;
       pod.dataset.identity = identityKey;
 
-      const profile = document.createElement('div');
-      profile.className = 'pod-profile';
+      const topRow = document.createElement('div');
+      topRow.className = 'pod-top';
 
       const avatarWrap = document.createElement('div');
       avatarWrap.className = 'pod-avatar-wrap';
@@ -3151,10 +3153,18 @@ function renderCornerPods() {
         crown.innerHTML = CROWN_SVG;
         avatarWrap.appendChild(crown);
       }
-      profile.appendChild(avatarWrap);
 
-      const metaCol = document.createElement('div');
-      metaCol.className = 'pod-meta';
+      const dieSlot = document.createElement('div');
+      dieSlot.className = 'pod-die-slot';
+
+      topRow.appendChild(avatarWrap);
+      topRow.appendChild(dieSlot);
+
+      const bottomRow = document.createElement('div');
+      bottomRow.className = 'pod-bottom';
+
+      const nameRow = document.createElement('div');
+      nameRow.className = 'pod-name-row';
 
       const nameWrap = document.createElement('div');
       nameWrap.className = 'pod-name';
@@ -3169,11 +3179,18 @@ function renderCornerPods() {
         nm.textContent = seatLabel || (seat.type === 'bot' ? `${meta.name} bot` : getSeatName(color));
         nameWrap.appendChild(nm);
       }
-      metaCol.appendChild(nameWrap);
+      nameRow.appendChild(nameWrap);
+
+      const timerSec = document.createElement('span');
+      timerSec.className = 'pod-timer-sec';
+      nameRow.appendChild(timerSec);
+
+      const subRow = document.createElement('div');
+      subRow.className = 'pod-sub-row';
 
       const progress = document.createElement('div');
       progress.className = 'pod-progress';
-      metaCol.appendChild(progress);
+      subRow.appendChild(progress);
 
       const badgesRow = document.createElement('div');
       badgesRow.className = 'pod-badges';
@@ -3247,13 +3264,11 @@ function renderCornerPods() {
         badgesRow.appendChild(takeBtn);
       }
       if (badgesRow.children.length > 0) {
-        metaCol.appendChild(badgesRow);
+        subRow.appendChild(badgesRow);
       }
 
-      profile.appendChild(metaCol);
-
-      const dieSlot = document.createElement('div');
-      dieSlot.className = 'pod-die-slot';
+      bottomRow.appendChild(nameRow);
+      bottomRow.appendChild(subRow);
 
       const timerTrack = document.createElement('div');
       timerTrack.className = 'pod-timer-track';
@@ -3261,19 +3276,20 @@ function renderCornerPods() {
       const timerFill = document.createElement('div');
       timerFill.className = 'pod-timer-fill';
       timerTrack.appendChild(timerFill);
-      const timerSec = document.createElement('span');
-      timerSec.className = 'pod-timer-sec';
-      timerTrack.appendChild(timerSec);
 
-      pod.appendChild(profile);
-      pod.appendChild(dieSlot);
+      pod.appendChild(topRow);
+      pod.appendChild(bottomRow);
       pod.appendChild(timerTrack);
 
       ref = { pod, dieSlot, progress, timerTrack, timerFill, timerSec };
       cornerPodRefs.set(color, ref);
     }
 
-    ref.pod.className = `corner-pod corner-pod--${color} corner-pod--${isLeft ? 'left' : 'right'}${isCurrent ? ' is-active' : ''}${isMine ? ' is-mine' : ''}${isOffline ? ' is-away' : ''}`;
+    ref.pod.dataset.slot = slotKey;
+    ref.pod.className = `corner-pod corner-pod--${color} corner-pod--${isLeft ? 'left' : 'right'} corner-pod--${slotKey}${isCurrent ? ' is-active' : ''}${isMine ? ' is-mine' : ''}${isOffline ? ' is-away' : ''}`;
+    if (!isCurrent) {
+      ref.timerSec.textContent = '';
+    }
 
     const progKey = `${homeCount}:${totalTokens}:${rankIdx}`;
     if (ref.progress.dataset.key !== progKey) {
@@ -3304,8 +3320,8 @@ function renderCornerPods() {
     slots[slotKey] = ref.pod;
   }
 
-  const syncRow = (rowEl, leftNode, rightNode) => {
-    const desired = [leftNode || makePodSpacer(), rightNode || makePodSpacer()];
+  const syncRow = (rowEl, leftKey, leftNode, rightKey, rightNode) => {
+    const desired = [leftNode || makePodSpacer(leftKey), rightNode || makePodSpacer(rightKey)];
     const same =
       rowEl.children.length === 2 &&
       rowEl.children[0] === desired[0] &&
@@ -3317,8 +3333,8 @@ function renderCornerPods() {
     }
   };
 
-  syncRow(dom.boardPodsTop, slots.tl, slots.tr);
-  syncRow(dom.boardPodsBottom, slots.bl, slots.br);
+  syncRow(dom.boardPodsTop, 'tl', slots.tl, 'tr', slots.tr);
+  syncRow(dom.boardPodsBottom, 'bl', slots.bl, 'br', slots.br);
 }
 
 function renderPlayersList() {

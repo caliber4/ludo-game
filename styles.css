@@ -3045,18 +3045,52 @@ body.is-minimized .app-shell {
 }
 
 /* =====================================================================
-   Corner Player Pods (Ludo King-style dice & name outside board corners)
+   Corner Player Pods (anchored flush to board corners, zero empty rail)
    ===================================================================== */
 .app-main.is-pods-layout {
-  grid-template-columns: minmax(0, 1fr) minmax(220px, 268px);
-}
-
-.app-main.is-pods-layout .board-arena {
-  gap: 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 4px 0 6px;
+  overflow: hidden;
 }
 
 .app-main.is-pods-layout .board-corner-layer {
   display: none;
+}
+
+/* Slim bottom control dock replaces the wide empty sidebar during play */
+.app-main.is-pods-layout .table-rail {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  width: auto;
+  height: auto;
+  min-height: 0;
+  max-width: min(100%, 720px);
+  padding: 0;
+  gap: 0;
+  overflow: visible;
+}
+
+.app-main.is-pods-layout .turn-card {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: nowrap;
+  gap: 12px;
+  width: auto;
+  max-width: 100%;
+  padding: 5px 10px 5px 14px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bg-panel) 92%, transparent);
+  border: 1px solid var(--border-subtle);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
 }
 
 .app-main.is-pods-layout .turn-card .turn-header,
@@ -3065,33 +3099,49 @@ body.is-minimized .app-shell {
   display: none;
 }
 
-.app-main.is-pods-layout .turn-card {
-  gap: 10px;
-  padding: 12px;
-  border-color: var(--border-subtle);
-  box-shadow: none;
-}
-
 .app-main.is-pods-layout .turn-status {
   margin: 0;
-  font-size: 0.85rem;
+  flex-shrink: 0;
+  font-size: 0.8rem;
   font-weight: 600;
-  text-align: center;
   color: var(--ink-secondary);
+  white-space: nowrap;
 }
 
 .app-main.is-pods-layout .reactions-row {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  border: 0;
 }
 
+.app-main.is-pods-layout .react-btn {
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0;
+  border-radius: 999px;
+  border-color: transparent;
+  background: var(--bg-sunken);
+}
+
+.app-main.is-pods-layout .react-btn:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  transform: translateY(-1px);
+}
+
+/* Shared Corner Pod Component (2-row Ludo King silhouette: Avatar+Die / Name) */
 .board-pods {
   display: flex;
-  align-items: center;
+  align-items: stretch;
   justify-content: space-between;
   gap: 10px;
-  width: min(100%, 700px);
+  width: 100%;
   flex-shrink: 0;
-  min-height: 58px;
 }
 
 .board-pods[hidden] {
@@ -3099,104 +3149,109 @@ body.is-minimized .app-shell {
 }
 
 .corner-pod-spacer {
-  flex: 0 1 214px;
-  min-width: 0;
   visibility: hidden;
   pointer-events: none;
 }
 
 .corner-pod {
+  --pod-accent: var(--accent-solid);
   position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 176px;
+  min-width: 0;
+  padding: 8px 9px 11px;
+  border-radius: 14px;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--bg-panel) 96%, #ffffff 4%) 0%,
+    var(--bg-panel) 100%
+  );
+  border: 1.5px solid color-mix(in srgb, var(--pod-accent) 34%, var(--border-subtle));
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+  overflow: visible;
+  z-index: 1;
+  opacity: 0.88;
+  transition: border-color 180ms ease, box-shadow 180ms ease, opacity 180ms ease, transform 180ms ease;
+}
+
+.corner-pod--ruby { --pod-accent: var(--ruby-solid); }
+.corner-pod--emerald { --pod-accent: var(--emerald-solid); }
+.corner-pod--saffron { --pod-accent: var(--saffron-solid); }
+.corner-pod--sapphire { --pod-accent: var(--sapphire-solid); }
+
+/* Slight flat inner corners hug the board visually */
+.corner-pod--tl { border-bottom-right-radius: 6px; }
+.corner-pod--tr { border-bottom-left-radius: 6px; }
+.corner-pod--bl { border-top-right-radius: 6px; }
+.corner-pod--br { border-top-left-radius: 6px; }
+
+.corner-pod.is-active {
+  z-index: 5;
+  opacity: 1;
+  border-width: 2px;
+  border-color: var(--pod-accent);
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--pod-accent) 16%, var(--bg-panel)) 0%,
+    var(--bg-panel) 85%
+  );
+  box-shadow:
+    0 0 0 2px color-mix(in srgb, var(--pod-accent) 26%, transparent),
+    0 8px 22px rgba(0, 0, 0, 0.42);
+}
+
+.corner-pod.is-away {
+  opacity: 0.65;
+}
+
+.pod-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  flex: 0 1 214px;
-  min-width: 0;
-  padding: 6px 8px 9px;
-  border-radius: 14px;
-  background: var(--bg-panel);
-  border: 2px solid var(--border-subtle);
-  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.22);
-  overflow: visible;
-  z-index: 1;
-  transition: border-color 180ms ease, box-shadow 180ms ease, opacity 180ms ease;
 }
 
-.corner-pod.is-active {
-  z-index: 4;
-}
-
-.corner-pod--right {
+.corner-pod--right .pod-top {
   flex-direction: row-reverse;
-}
-
-.corner-pod--ruby { border-color: color-mix(in srgb, var(--ruby-solid) 45%, var(--border-subtle)); }
-.corner-pod--emerald { border-color: color-mix(in srgb, var(--emerald-solid) 45%, var(--border-subtle)); }
-.corner-pod--saffron { border-color: color-mix(in srgb, var(--saffron-solid) 50%, var(--border-subtle)); }
-.corner-pod--sapphire { border-color: color-mix(in srgb, var(--sapphire-solid) 45%, var(--border-subtle)); }
-
-.corner-pod.is-active.corner-pod--ruby {
-  border-color: var(--ruby-solid);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ruby-solid) 32%, transparent), 0 6px 18px rgba(0, 0, 0, 0.32);
-}
-.corner-pod.is-active.corner-pod--emerald {
-  border-color: var(--emerald-solid);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--emerald-solid) 32%, transparent), 0 6px 18px rgba(0, 0, 0, 0.32);
-}
-.corner-pod.is-active.corner-pod--saffron {
-  border-color: var(--saffron-solid);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--saffron-solid) 32%, transparent), 0 6px 18px rgba(0, 0, 0, 0.32);
-}
-.corner-pod.is-active.corner-pod--sapphire {
-  border-color: var(--sapphire-solid);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--sapphire-solid) 32%, transparent), 0 6px 18px rgba(0, 0, 0, 0.32);
-}
-
-.corner-pod.is-away {
-  opacity: 0.72;
-}
-
-.pod-profile {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  flex: 1;
-}
-
-.corner-pod--right .pod-profile {
-  flex-direction: row-reverse;
-  text-align: right;
 }
 
 .pod-avatar-wrap {
   position: relative;
-  width: 36px;
-  height: 36px;
+  width: 48px;
+  height: 48px;
   flex-shrink: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  border-radius: 11px;
+  border: 2px solid color-mix(in srgb, var(--pod-accent) 65%, transparent);
+  background: var(--bg-sunken);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
 .pod-avatar-slot {
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
+  width: 44px;
+  height: 44px;
+  border-radius: 9px;
   overflow: hidden;
-  border: 1px solid var(--border-subtle);
   background: var(--bg-sunken);
 }
 
+.pod-avatar-slot iframe {
+  width: 46px;
+  height: 46px;
+}
+
 .pod-avatar-fallback {
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
+  width: 44px;
+  height: 44px;
+  border-radius: 9px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 0.78rem;
+  font-size: 0.9rem;
   font-weight: 800;
   color: #ffffff;
   letter-spacing: 0.02em;
@@ -3207,156 +3262,52 @@ body.is-minimized .app-shell {
 .pod-avatar-fallback--saffron { background: var(--saffron-solid); color: #16202e; }
 .pod-avatar-fallback--sapphire { background: var(--sapphire-solid); }
 
-.pod-meta {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 0;
-  flex: 1;
-}
-
-.corner-pod--right .pod-meta {
-  align-items: flex-end;
-}
-
-.pod-name {
-  min-width: 0;
-  max-width: 100%;
-  overflow: hidden;
-  display: flex;
-  align-items: center;
-}
-
-.pod-name-slot {
-  max-width: 96px;
-  height: 16px;
-}
-
-.pod-name-text {
-  font-size: 0.78rem;
-  font-weight: 700;
-  line-height: 1.2;
-  color: var(--ink-primary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.pod-progress {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.pod-pip {
-  width: 8px;
-  height: 8px;
-  border-radius: 999px;
-  border: 1.5px solid var(--border-strong);
-  background: var(--bg-sunken);
-}
-
-.corner-pod--ruby .pod-pip.is-home { background: var(--ruby-solid); border-color: var(--ruby-solid); }
-.corner-pod--emerald .pod-pip.is-home { background: var(--emerald-solid); border-color: var(--emerald-solid); }
-.corner-pod--saffron .pod-pip.is-home { background: var(--saffron-solid); border-color: var(--saffron-solid); }
-.corner-pod--sapphire .pod-pip.is-home { background: var(--sapphire-solid); border-color: var(--sapphire-solid); }
-
-.pod-rank-tag {
-  font-size: 0.7rem;
-  font-weight: 800;
-  color: var(--ink-secondary);
-}
-
-.pod-badges {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex-wrap: wrap;
-}
-
-.pod-badge {
-  font-size: 0.65rem;
-  font-weight: 700;
-  line-height: 1;
-  padding: 2px 5px;
-  border-radius: 999px;
-  background: var(--bg-sunken);
-  color: var(--ink-secondary);
-  border: 1px solid var(--border-subtle);
-}
-
-.pod-badge--away {
-  color: #fde68a;
-  border-color: rgba(245, 158, 11, 0.45);
-  background: rgba(180, 83, 9, 0.25);
-}
-
-.pod-action-btn {
-  appearance: none;
-  border: 1px solid var(--border-strong);
-  background: var(--bg-sunken);
-  color: var(--ink-primary);
-  font-family: var(--font-ui);
-  font-size: 0.65rem;
-  font-weight: 700;
-  line-height: 1;
-  padding: 3px 6px;
-  border-radius: 6px;
-  cursor: pointer;
-}
-
-.pod-action-btn:hover {
-  border-color: var(--accent-solid);
-}
-
-.pod-action-btn--danger {
-  border-color: rgba(239, 68, 68, 0.6);
-  color: #fca5a5;
-}
-
 .pod-die-slot {
   position: relative;
-  width: 48px;
-  height: 48px;
+  width: 52px;
+  height: 52px;
   flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 11px;
+  border-radius: 12px;
   background: var(--bg-sunken);
-  border: 1.5px solid var(--border-subtle);
+  border: 1.5px dashed color-mix(in srgb, var(--border-strong) 45%, transparent);
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.35);
 }
 
 .corner-pod.is-active .pod-die-slot {
   background: transparent;
   border-color: transparent;
+  border-style: solid;
+  box-shadow: none;
 }
 
 .pod-die-slot .roll-btn {
-  width: 48px;
-  height: 48px;
+  width: 52px;
+  height: 52px;
   min-width: 0;
   min-height: 0;
   padding: 0;
-  border-radius: 11px;
+  border-radius: 12px;
   overflow: visible;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.3);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.38);
 }
 
 .pod-die-slot .die-face {
-  --die-size: 42px;
+  --die-size: 46px;
   width: var(--die-size);
   height: var(--die-size);
-  border-radius: 8px;
+  border-radius: 9px;
   border-width: 2px;
 }
 
 .pod-die-slot .die-face.is-cube-active {
-  perspective: 320px;
-  -webkit-perspective: 320px;
+  perspective: 340px;
+  -webkit-perspective: 340px;
 }
 
 .pod-die-slot .die-face svg {
@@ -3370,7 +3321,7 @@ body.is-minimized .app-shell {
 }
 
 .pod-die-slot .die-cube-face {
-  border-radius: 8px;
+  border-radius: 9px;
   border-width: 2px;
 }
 
@@ -3386,6 +3337,164 @@ body.is-minimized .app-shell {
   bottom: -8px;
 }
 
+.pod-bottom {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.pod-name-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+
+.corner-pod--right .pod-name-row {
+  flex-direction: row-reverse;
+}
+
+.pod-name {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+}
+
+.corner-pod--right .pod-name {
+  justify-content: flex-end;
+}
+
+.pod-name-slot {
+  max-width: 128px;
+  height: 18px;
+}
+
+.pod-name-text {
+  font-size: 0.82rem;
+  font-weight: 700;
+  line-height: 18px;
+  color: var(--ink-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pod-timer-sec {
+  flex-shrink: 0;
+  font-size: 0.72rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  color: var(--ink-primary);
+  background: color-mix(in srgb, var(--pod-accent) 28%, var(--bg-sunken));
+  border: 1px solid color-mix(in srgb, var(--pod-accent) 55%, transparent);
+  padding: 2px 5px;
+  border-radius: 999px;
+}
+
+.pod-timer-sec:empty {
+  display: none;
+}
+
+.pod-sub-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 16px;
+}
+
+.corner-pod--right .pod-sub-row {
+  flex-direction: row-reverse;
+}
+
+.pod-progress {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.pod-pip {
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  border: 1.5px solid var(--border-strong);
+  background: var(--bg-sunken);
+  transition: background-color 180ms ease, border-color 180ms ease;
+}
+
+.corner-pod .pod-pip.is-home {
+  background: var(--pod-accent);
+  border-color: var(--pod-accent);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--pod-accent) 55%, transparent);
+}
+
+.pod-rank-tag {
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: var(--pod-accent);
+}
+
+.pod-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: nowrap;
+}
+
+.pod-badge {
+  font-size: 0.62rem;
+  font-weight: 700;
+  line-height: 1;
+  padding: 2px 5px;
+  border-radius: 999px;
+  background: var(--bg-sunken);
+  color: var(--ink-secondary);
+  border: 1px solid var(--border-subtle);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.pod-badge--you {
+  color: var(--ink-primary);
+  border-color: color-mix(in srgb, var(--pod-accent) 50%, var(--border-subtle));
+  background: color-mix(in srgb, var(--pod-accent) 18%, var(--bg-sunken));
+}
+
+.pod-badge--away {
+  color: #fde68a;
+  border-color: rgba(245, 158, 11, 0.45);
+  background: rgba(180, 83, 9, 0.25);
+}
+
+.pod-action-btn {
+  appearance: none;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-sunken);
+  color: var(--ink-secondary);
+  font-family: var(--font-ui);
+  font-size: 0.62rem;
+  font-weight: 700;
+  line-height: 1;
+  padding: 3px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.pod-action-btn:hover {
+  color: var(--ink-primary);
+  border-color: var(--accent-solid);
+}
+
+.pod-action-btn--danger {
+  border-color: rgba(239, 68, 68, 0.55);
+  color: #fca5a5;
+}
+
 .pod-timer-track {
   position: absolute;
   left: 0;
@@ -3393,7 +3502,7 @@ body.is-minimized .app-shell {
   bottom: 0;
   height: 4px;
   border-radius: 0 0 12px 12px;
-  background: rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.1);
   overflow: hidden;
 }
 
@@ -3405,76 +3514,186 @@ body.is-minimized .app-shell {
   width: 100%;
   height: 100%;
   transform-origin: left center;
-  background: var(--accent-solid);
+  background: var(--pod-accent);
   transition: transform 120ms linear;
 }
-
-.corner-pod--ruby .pod-timer-fill { background: var(--ruby-solid); }
-.corner-pod--emerald .pod-timer-fill { background: var(--emerald-solid); }
-.corner-pod--saffron .pod-timer-fill { background: var(--saffron-solid); }
-.corner-pod--sapphire .pod-timer-fill { background: var(--sapphire-solid); }
 
 .pod-timer-track.is-warning .pod-timer-fill { background: #f59e0b; }
 .pod-timer-track.is-urgent .pod-timer-fill { background: #ef4444; }
 
-.pod-timer-sec {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-}
+/* ---------------------------------------------------------------------
+   Desktop / Wide Landscape: 3-column grid anchors each pod to its exact
+   yard corner beside a full-height square board (Free4Talk desktop!).
+   --------------------------------------------------------------------- */
+@media (min-width: 720px) {
+  .app-main.is-pods-layout .board-arena {
+    --board-side: min(calc(100dvh - 122px), calc(100vw - 416px), 620px);
+    display: grid;
+    grid-template-columns: 180px var(--board-side) 180px;
+    grid-template-rows: auto 1fr auto;
+    grid-template-areas:
+      'tl board tr'
+      'gap-l board gap-r'
+      'bl board br';
+    column-gap: 12px;
+    row-gap: 0;
+    align-items: stretch;
+    justify-content: center;
+    width: 100%;
+    height: var(--board-side);
+    flex: 0 0 auto;
+    min-height: 0;
+    overflow: visible;
+  }
 
-@media (max-width: 899px) {
-  .app-main.is-pods-layout {
-    grid-template-columns: minmax(0, 1fr) minmax(190px, 224px);
+  .app-main.is-pods-layout .corner-pod {
+    width: 180px;
+  }
+
+  .app-main.is-pods-layout .board-pods {
+    display: contents;
+  }
+
+  .app-main.is-pods-layout [data-slot='tl'] { grid-area: tl; align-self: start; justify-self: end; }
+  .app-main.is-pods-layout [data-slot='tr'] { grid-area: tr; align-self: start; justify-self: start; }
+  .app-main.is-pods-layout [data-slot='bl'] { grid-area: bl; align-self: end; justify-self: end; }
+  .app-main.is-pods-layout [data-slot='br'] { grid-area: br; align-self: end; justify-self: start; }
+
+  .app-main.is-pods-layout .board-fit {
+    grid-area: board;
+    width: var(--board-side);
+    height: var(--board-side);
+    flex: none;
+    container-type: normal;
+  }
+
+  .app-main.is-pods-layout .board-frame {
+    width: 100%;
+    height: 100%;
   }
 }
 
-@media (max-width: 519px), (orientation: portrait) and (max-width: 899px) {
+/* ---------------------------------------------------------------------
+   Narrow / Split-screen / Portrait Phone: compact Ludo King vertical stack
+   where top & bottom pods match the exact board width cleanly.
+   --------------------------------------------------------------------- */
+@media (max-width: 719px) {
   .app-main.is-pods-layout {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr) auto;
-  }
-
-  .board-pods {
     gap: 6px;
-    min-height: 50px;
+    padding: 2px 0;
+  }
+
+  .app-main.is-pods-layout .board-arena {
+    --board-side: min(calc(100vw - 20px), calc(100dvh - 344px), 520px);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    width: 100%;
+    max-width: 100%;
+    height: auto;
+    flex: 0 0 auto;
+    min-height: 0;
+    overflow: visible;
+  }
+
+  .app-main.is-pods-layout .board-pods {
+    width: max(var(--board-side), min(320px, calc(100vw - 16px)));
+    max-width: calc(100vw - 16px);
+    gap: 8px;
+  }
+
+  .app-main.is-pods-layout .board-fit {
+    width: var(--board-side);
+    height: var(--board-side);
+    flex: none;
+    container-type: normal;
+  }
+
+  .app-main.is-pods-layout .board-frame {
+    width: 100%;
+    height: 100%;
+  }
+
+  .corner-pod,
+  .corner-pod-spacer {
+    flex: 1 1 0;
+    width: auto;
+    min-width: 0;
   }
 
   .corner-pod {
-    flex: 1 1 50%;
-    padding: 5px 6px 7px;
-    gap: 6px;
+    padding: 5px 7px 8px;
+    gap: 3px;
   }
 
-  .corner-pod-spacer {
-    flex: 1 1 50%;
+  .pod-avatar-wrap {
+    width: 36px;
+    height: 36px;
+    border-radius: 9px;
   }
 
-  .pod-avatar-wrap,
   .pod-avatar-slot,
   .pod-avatar-fallback {
-    width: 30px;
-    height: 30px;
+    width: 32px;
+    height: 32px;
+    border-radius: 7px;
+  }
+
+  .pod-avatar-slot iframe {
+    width: 34px;
+    height: 34px;
   }
 
   .pod-die-slot,
   .pod-die-slot .roll-btn {
     width: 42px;
     height: 42px;
+    border-radius: 10px;
   }
 
   .pod-die-slot .die-face {
     --die-size: 36px;
+    border-radius: 7px;
+  }
+
+  .pod-die-slot .die-cube-face {
+    border-radius: 7px;
+  }
+
+  .pod-name-slot {
+    max-width: 96px;
+  }
+
+  .pod-name-text {
+    font-size: 0.76rem;
+    line-height: 16px;
+  }
+
+  .app-main.is-pods-layout .table-rail {
+    max-width: calc(100vw - 16px);
   }
 
   .app-main.is-pods-layout .turn-card {
-    padding: 8px 10px;
+    padding: 6px 10px;
     gap: 6px;
+    flex-direction: column;
+    border-radius: 16px;
+    max-width: 100%;
   }
 
-  .app-main.is-pods-layout .reactions-row {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
+  .app-main.is-pods-layout .turn-status {
+    font-size: 0.74rem;
+    max-width: calc(100vw - 44px);
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .app-main.is-pods-layout .react-btn {
+    width: 32px;
+    height: 32px;
+    min-width: 32px;
+    min-height: 32px;
   }
 }
