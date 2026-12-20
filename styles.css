@@ -1639,6 +1639,30 @@ body[data-phase='lobby'] .table-rail {
   color: var(--ink-muted);
 }
 
+/* Inline label + segmented bar saves vertical height in the lobby */
+#player-count-group:not([hidden]),
+#format-presets-group:not([hidden]) {
+  display: grid;
+  grid-template-columns: 58px minmax(0, 1fr);
+  align-items: center;
+  column-gap: 8px;
+  row-gap: 4px;
+}
+
+.lobby-card.is-guest-view #format-presets-group:not([hidden]) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+#format-presets-group #format-note {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 390px) {
+  #format-presets-group:not([hidden]) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 /* 2x2 Visual Corner Seat Grid (matches board corners) */
 .seats-setup-list {
   display: grid;
