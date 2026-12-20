@@ -29,10 +29,10 @@ import {
   removePlayer,
   chooseBotMove,
   activeSeatColors,
-} from './ludo-engine.js?v=20261220zz';
-import { createBoardRenderer } from './ui-board.js?v=20261220zz';
-import { createFree4TalkBridge, ROLE, DISPLAY_MODE } from './free4talk.js?v=20261220zz';
-import { createSoundEngine } from './sound.js?v=20261220zz';
+} from './ludo-engine.js?v=20261221a';
+import { createBoardRenderer } from './ui-board.js?v=20261221a';
+import { createFree4TalkBridge, ROLE, DISPLAY_MODE } from './free4talk.js?v=20261221a';
+import { createSoundEngine } from './sound.js?v=20261221a';
 
 const STORAGE_THEME = 'royal_ludo_theme';
 const STORAGE_MUTED = 'royal_ludo_muted';
@@ -975,7 +975,7 @@ function getProfileElement(type, id, styleKey) {
   const color = isCornerActive
     ? '#FFFFFF'
     : app.theme === 'dark'
-      ? '#F4F7FB'
+      ? '#F5F2F0'
       : '#16202E';
   const isVictory = styleKey === 'victory';
   const isWaiting = styleKey === 'waiting';
