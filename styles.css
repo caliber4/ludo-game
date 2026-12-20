@@ -1653,6 +1653,11 @@ body[data-phase='lobby'] .table-rail {
   grid-template-columns: minmax(0, 1fr);
 }
 
+#lobby-note,
+#format-note {
+  display: none;
+}
+
 #format-presets-group #format-note {
   grid-column: 1 / -1;
 }
