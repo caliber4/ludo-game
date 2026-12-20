@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
     <title>Ludo Pro for Free4Talk</title>
-    <link rel="icon" type="image/png" href="./icon.png?v=20261221s" />
-    <link rel="stylesheet" href="./styles.css?v=20261221s" />
+    <link rel="icon" type="image/png" href="./icon.png?v=20261221t" />
+    <link rel="stylesheet" href="./styles.css?v=20261221t" />
   </head>
   <body>
     <a class="skip-link" href="#board-heading">Skip to board</a>
@@ -128,10 +128,6 @@
               <span class="turn-avatar-slot" id="turn-avatar" hidden></span>
               <h2 class="turn-player" id="turn-player">Red</h2>
               <span class="turn-badge" id="turn-badge" hidden>Your turn</span>
-              <div class="rush-clock" id="rush-clock" hidden>
-                <span class="rush-clock-label">Match</span>
-                <span class="rush-clock-val" id="rush-clock-val">05:00</span>
-              </div>
             </div>
 
             <div class="dice-zone" id="dice-zone">
@@ -145,7 +141,13 @@
               </button>
             </div>
 
-            <p class="turn-status" id="turn-status" aria-hidden="true"></p>
+            <div class="turn-status-row">
+              <p class="turn-status" id="turn-status" aria-hidden="true"></p>
+              <div class="rush-clock" id="rush-clock" hidden>
+                <span class="rush-clock-label">Match</span>
+                <span class="rush-clock-val" id="rush-clock-val">05:00</span>
+              </div>
+            </div>
 
             <div class="turn-timer" id="turn-timer" hidden>
               <div class="turn-timer-head">
@@ -544,6 +546,6 @@
 
     <div class="sr-only" id="live-announcer" aria-live="polite" aria-atomic="true"></div>
 
-    <script type="module" src="./js/app.js?v=20261221s"></script>
+    <script type="module" src="./js/app.js?v=20261221t"></script>
   </body>
 </html>
