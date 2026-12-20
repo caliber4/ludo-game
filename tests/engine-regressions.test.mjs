@@ -202,11 +202,12 @@ test('Lively dice free a trapped player sooner, without making a 6 certain', () 
   assert.ok(share > 0.35 && share < 0.55, `6 came up ${share}`);
 });
 
-test('Lively dice help catch the leader, but never help the leader', () => {
-  const chase = match({}, { tokens: { ruby: [10, Y, Y, Y], saffron: [38, 30, Y, Y] } });
+test('Just after a capture, lively dice still help catch the leader, but never help the leader', () => {
+  const settle = (s) => { s.rollCount = 60; s.director.story.lastHitAt = { emerald: 60 }; return s; };
+  const chase = settle(match({}, { tokens: { ruby: [10, 0, 0, Y], saffron: [38, 30, Y, Y] } }));
   assert.equal(getLegalMoves(chase, 'ruby', 2)[0].captures.length, 1);
   assert.ok(shareOf(2, chase) > 0.19);
-  const ahead = match({}, { tokens: { ruby: [10, 40, Y, Y], saffron: [38, Y, Y, Y] } });
+  const ahead = settle(match({}, { tokens: { ruby: [10, 40, 0, Y], saffron: [38, Y, Y, Y] } }));
   assert.equal(getLegalMoves(ahead, 'ruby', 2)[0].captures.length, 1);
   assert.ok(Math.abs(shareOf(2, ahead) - 1 / 6) < 0.02);
 });

@@ -1117,6 +1117,12 @@ const LIVELY = {
   safeJump: 0.65,
   homeEntry: 0.8,
   bigJump: 0.55,
+  // Getting going: the second and third piece early on, and a smaller lean for players with one piece out or none
+  opening: 4,
+  backIn: 0.8,
+  // Capture pressure: grows with rolls since the last capture, so there is no set number per match
+  capture: 2,
+  captureRush: 0.4,
   // Rescue and mercy, only while a rival is close to winning
   rescueSix: 5,
   firstHome: 3,
@@ -1125,11 +1131,19 @@ const LIVELY = {
   max: 6,
 };
 
+/** Share of capture pressure that applies in gentler cases. */
+const HUNT = { onlyPiece: 0.2, late: 0.2, lateLeader: 0.15, byLeader: 0.5 };
+
 /** Share of the race the closest player still needs when the match counts as late. */
 const LATE_SHARE = 0.35;
 /** The same, for when the dice start helping players who are being left behind. */
 const RESCUE_SHARE = 0.5;
 const HEAT_FADE = 0.85;
+/** Turns each over which the opening lean fades to nothing. */
+const OPENING_TURNS = 12;
+/** Rolls without a capture that bring capture pressure to full strength; it stops growing at PRESSURE_MAX times that. */
+const PRESSURE_ROLLS = 12;
+const PRESSURE_MAX = 2;
 
 function getLeaderColor(state) {
   const ranked = getRankOrderByProgress(state).filter((e) => e.rankIdx === -1);
@@ -1157,10 +1171,27 @@ function readMatch(state, color) {
     leading: color === leader,
     gap: leader ? Math.max(0, left(color) - left(leader)) : 0,
     late: closestRival <= full * RESCUE_SHARE,
+    opening: Math.max(0, 1 - state.rollCount / (state.turnOrder.length * OPENING_TURNS)),
+    pressure: Math.min(
+      PRESSURE_MAX,
+      (state.rollCount - Math.max(0, ...Object.values(state.director.story.lastHitAt))) / PRESSURE_ROLLS
+    ),
     // Above 1 when play is quieter than this stage deserves, 0 (plain dice) after several shocks.
     push: Math.max(0, Math.min(1.8, target - (state.director.heat || 0))),
     isFarBehind: (c) => getFinishedTokenCount(state, c) === 0 && left(c) - Math.min(...running.map(left)) >= full * 0.15,
   };
+}
+
+/** How fair it feels to hunt this piece now, from 0 to 1. The leader is full value until the match is late. */
+function huntShare(state, hit, match) {
+  if (hit.color === match.leader) return match.late ? HUNT.lateLeader : 1;
+  const onTrack = piecesOnTrack(state, hit.color);
+  const lost = state.tokens[hit.color][hit.tokenIndex] / HOME_COL_START;
+  return (1 - lost) * (onTrack <= 1 ? HUNT.onlyPiece : 1) * (match.late ? HUNT.late : 1);
+}
+
+function piecesOnTrack(state, color) {
+  return state.tokens[color].slice(0, getFormatTokenCount(state)).filter((p) => p >= 0 && p < FINISH_POS).length;
 }
 
 /**
@@ -1175,6 +1206,9 @@ function drawLively(next, color, rand) {
   const inYard = allActiveTokensInYard(next, color);
   const needsRescue = match.late && !leading;
   const noneHome = getFinishedTokenCount(next, color) === 0;
+  const onTrack = piecesOnTrack(next, color);
+  const huntWeight = (next.rules?.matchFormat === 'rush' ? LIVELY.captureRush : LIVELY.capture)
+    * match.pressure * (leading ? HUNT.byLeader : 1);
   const lastCapturer = next.telemetry.lastCapturer[color];
   const isChasing = !leading && leader && !areTeammates(next, color, leader);
   const inDanger = new Set(leading ? [] : getRollStakes(next, color).preyTokens.map((t) => t.tokenIndex));
@@ -1189,7 +1223,8 @@ function drawLively(next, color, rand) {
     if (face === 6 && next.consecutiveSixes >= 2) return next.rules?.tripleSixForfeit ? LIVELY.wasted : 1;
     const moves = getLegalMoves(next, color, face);
     if (moves.length === 0) return LIVELY.wasted;
-    const victims = moves.flatMap((m) => m.captures.map((hit) => hit.color));
+    const hits = moves.flatMap((m) => m.captures);
+    const victims = hits.map((hit) => hit.color);
     const squares = moves.map((m) => getGlobalTrackIndex(color, m.toPos));
 
     let thrill = 0;
@@ -1203,7 +1238,14 @@ function drawLively(next, color, rand) {
 
     let weight = 1 + thrill * match.push;
     if (inYard) weight += LIVELY.leaveYard;
-    if (moves.some((m) => m.finishes)) weight += LIVELY.reachHome;
+    if (moves.some((m) => m.entersPlay)) {
+      // Trapped players get only the smaller lean: their other numbers are already rarer, so more would feel scripted.
+      const isOpening = onTrack === 1 || onTrack === 2;
+      weight += Math.max(isOpening ? LIVELY.opening * match.opening : 0, onTrack <= 1 ? LIVELY.backIn : 0);
+    }
+    if (hits.length > 0) weight += huntWeight * Math.max(...hits.map((hit) => huntShare(next, hit, match)));
+    // Whoever is ahead brings the last pieces home on plain dice, which keeps the finish open.
+    if (moves.some((m) => m.finishes) && !(leading && match.late)) weight += LIVELY.reachHome;
     if (jumpSpark) {
       if (squares.some((g) => STAR_TRACK_INDICES.has(g))) weight += LIVELY.safeJump;
       if (moves.some((m) => m.fromPos < HOME_COL_START && m.toPos >= HOME_COL_START)) weight += LIVELY.homeEntry;
@@ -1417,6 +1459,7 @@ function readPlayers(state) {
     rivalsOf: (color) => order.filter((p) => p.color !== color && !areTeammates(state, color, p.color)),
     prey: (color) => (stakes[color] ||= getRollStakes(state, color)).preyTokens,
     targets: (color) => (stakes[color] ||= getRollStakes(state, color)).hunterTargets,
+    winDice: (color) => (stakes[color] ||= getRollStakes(state, color)).matchPointDice,
     homeDice: (color) => (stakes[color] ||= getRollStakes(state, color)).homePointDice,
     late: (color) => order.some((p) => p.color !== color && !areTeammates(state, color, p.color)
       && p.left <= full * LATE_SHARE),
@@ -1561,6 +1604,14 @@ const SITUATIONS = [
   // Finish
   ['one_to_go', 'finish', (x) => Boolean(x.move) && x.now.of(x.me).home === x.now.limit - 1
     && x.was.of(x.me).home < x.now.limit - 1],
+  ['match_point', 'finish', (x) => {
+    if (!x.move || !x.upNext || x.isRush) return false;
+    const { rules, rankings } = x.now.state;
+    const wins = rules.teamMode
+      ? rules.firstWinnerEnds || rankings.includes(TEAM_PARTNER[x.upNext])
+      : rankings.length === 0;
+    return wins && x.now.winDice(x.upNext).length > 0;
+  }],
   ['exact_wait', 'finish', (x) => x.ev.type === 'no_moves' && isWaitingForExact(x.now, x.me)],
   ['leader_waits', 'finish', (x) => x.ev.type === 'no_moves' && x.now.leader.color === x.me
     && isWaitingForExact(x.now, x.me) && x.now.rivalsOf(x.me)[0]?.left <= x.now.full * 0.2],
@@ -1617,6 +1668,8 @@ export function detectSituations(before, after, event, story) {
 /** Short lines shown over the board, most important first. */
 export const MOMENT_TEXT = {
   last_to_first: 'From last to first!',
+  win_stopped: 'Win stopped!',
+  match_point: 'Next roll could win!',
   leader_caught: 'Leader caught!',
   one_to_go: 'One piece to go!',
   rises_again: 'Back in the race!',
@@ -1624,9 +1677,11 @@ export const MOMENT_TEXT = {
   narrow_escape: 'Close call!',
   hunter_behind: 'Hunter behind!',
 };
+/** Shown with the final standings. */
+export const ENDING_TEXT = { comeback_win: 'Comeback win', photo_finish: 'Photo finish' };
 const MOMENT_GAP_ROLLS = 10; // Between any two ordinary messages
 const MOMENT_REPEAT_ROLLS = 30; // Before the same message may show again
-const BIG_MOMENTS = new Set(['last_to_first', 'leader_caught', 'one_to_go', 'rises_again']);
+const BIG_MOMENTS = new Set(['last_to_first', 'win_stopped', 'match_point', 'leader_caught', 'one_to_go', 'rises_again']);
 
 function pickMoment(found, story, rolls) {
   const id = Object.keys(MOMENT_TEXT).find((m) => found.includes(m)
@@ -1636,6 +1691,13 @@ function pickMoment(found, story, rolls) {
   story.lastMomentAt = rolls;
   story.momentAt[id] = rolls;
   return id;
+}
+
+/** How big a capture feels: 0 none, 1 normal, 2 big, 3 huge. Every screen plays the same one. */
+function gradeCapture(event, found) {
+  if (!event.captured?.length) return 0;
+  if (event.captureStreak >= 3 || found.includes('caught_near_home')) return 3;
+  return event.captureStreak >= 2 || event.isRevenge || found.includes('leader_caught') ? 2 : 1;
 }
 
 /** Records what `event` did to the match: situations, excitement, story and at most one message. */
@@ -1655,6 +1717,8 @@ function noteEvent(before, next, event) {
     const hasOwnCallout = ['enter', 'player_finished', 'match_finished'].includes(event.type)
       || (event.type === 'capture' && (event.isRevenge || event.captureStreak >= 2));
     if (!hasOwnCallout) event.moment = pickMoment(found, story, next.rollCount);
+    event.captureLevel = gradeCapture(event, found);
+    if (event.type === 'match_finished') event.ending = Object.keys(ENDING_TEXT).find((id) => found.includes(id)) ?? null;
     if (event.moment) event.message += ` ${MOMENT_TEXT[event.moment]}`;
   } else if (event.dice) {
     story.turn = { color, rolls: story.turn.color === color ? story.turn.rolls + 1 : 1 };

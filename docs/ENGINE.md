@@ -67,10 +67,13 @@ rushDoublePoints: boolean
 - **Dice Modes (`drawDieValue`)**:
   - `lively` (default, `drawLively`): draws from the player's own bag, so each player gets every number equally often (counts never differ by more than 4). Only the order leans. `readMatch` reads the match from public facts plus `director.heat`, and the `LIVELY` weights apply in lanes:
     - Thrill (catch or get within 6 of the leader, revenge, escape danger, second 6), multiplied by `push = target - heat`. The target rises with match progress; heat rises with captures, homes and lead changes and fades every roll, so quiet play is pushed up and several shocks bring plain dice back.
+    - Opening: a 6 is likelier for a player with one or two pieces out, fading over `OPENING_TURNS`. Players with one piece out or none keep a smaller lean all match (`backIn`).
+    - Capture pressure: every capturing number gets `LIVELY.capture * match.pressure * huntShare`. Pressure grows with rolls since the last capture (from `story.lastHitAt`) and drops to 0 after one. There is no quota or cap on captures. `huntShare` and `HUNT` soften it for advanced pieces, a player's only piece, late play and when the leader is hunting.
+    - Finish: whoever is ahead gets no `reachHome` bonus once the match is late, so endings stay open.
     - Progress (leave a full yard, reach home; for players behind also star, home lane, 5 or 6): not scaled.
     - Rescue (a 6 for a yard piece, the first piece home) once a rival has at most `RESCUE_SHARE` of the race left: never turned down.
     - Spare: late captures of a player already far behind are rarer, never impossible.
-    - Limits: weights stay between `LIVELY.min` and `LIVELY.max`; a third 6 is never boosted; the leader gets no chase, revenge or rescue bonus but is never made worse off; partners are never hunted. Near misses are never made more likely, on purpose. Players are told how the dice lean in the Rules dialog; keep that text true if this changes.
+    - Limits: weights stay between `LIVELY.min` and `LIVELY.max`; a third 6 is never boosted; the leader gets no chase, revenge or rescue bonus and half the capture pressure, but is never made worse off; partners are never hunted. Near misses are never made more likely, on purpose. Players are told how the dice lean in the Rules dialog; keep that text true if this changes.
   - `bag`: 12-tile per-color shuffled bag (`[1..6, 1..6]`), refills `[1..6]` + reshuffles when `length <= 3`.
   - `fair`: uniform `1..6`.
   - `director`: Story-Arc Party Director atop Smooth Bag. On `startGame`, picks `openingProfile`: `fast_break` (42%), `wild_clash` (33%), or `sleeper` (25%). Enforces hard escape valve `drought >= 8` -> `6`, `escape_spark` at `drought >= 4`, tension build (`>=68` or `turnsSinceEvent >= 8`), fake-out `quiet` (35%), `comeback_spark` (trailing >=24, max 2/player), `hunter_window`, `high_voltage`, then cooldown.
@@ -85,9 +88,11 @@ rushDoublePoints: boolean
 
 ### Match situations and messages
 
-- `SITUATIONS` is a table of 54 named tests (`SITUATION_IDS`, `SITUATION_GROUP`). `noteEvent` runs after every roll and move, stores the matches in `director.situations` and updates `director.story` (biggest lead, biggest gap, last place, captures suffered, dry turns). Both are hidden from guests with the rest of `director`.
+- `SITUATIONS` is a table of 55 named tests (`SITUATION_IDS`, `SITUATION_GROUP`). `noteEvent` runs after every roll and move, stores the matches in `director.situations` and updates `director.story` (biggest lead, biggest gap, last place, captures suffered, dry turns). Both are hidden from guests with the rest of `director`.
 - The table describes the match only. Dice odds never read it, so adding a situation cannot change fairness.
 - `event.moment` is at most one id from `MOMENT_TEXT`, chosen by `pickMoment` in priority order with a cooldown. The text is also added to `event.message`, so screen readers hear it. Revenge and capture streaks keep their own callouts.
+- `event.captureLevel` (`gradeCapture`): 0 none, 1 normal, 2 big (revenge, second in a row, leader caught), 3 huge (third in a row, or caught within 6 of the home lane). The board, sound and callout all read it.
+- `event.ending` is set on `match_finished` to an `ENDING_TEXT` id or null and shown under the result heading.
 
 ## 5. Bot AI
 

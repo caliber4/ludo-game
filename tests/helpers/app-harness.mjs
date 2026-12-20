@@ -83,6 +83,7 @@ let instance = 0;
 
 export async function loadApp({ embedded = true, storage = {}, raf, reducedMotion = false } = {}) {
   const byId = new Map();
+  const created = [];
   const posted = [];
   const store = new Map(Object.entries(storage).map(([k, v]) => [k, JSON.stringify(v)]));
   const winListeners = new Map();
@@ -113,7 +114,7 @@ export async function loadApp({ embedded = true, storage = {}, raf, reducedMotio
   const doc = {
     hidden: false,
     readyState: 'complete',
-    createElement: (tag) => createNode(tag, byId),
+    createElement: (tag) => { const node = createNode(tag, byId); created.push(node); return node; },
     createElementNS: (_ns, tag) => createNode(tag, byId),
     documentElement: createNode('html', byId),
     body: createNode('body', byId),
@@ -141,6 +142,8 @@ export async function loadApp({ embedded = true, storage = {}, raf, reducedMotio
     message: (from, data) => send({ cmd: 'MESSAGE', from, data }),
     participants: (...ids) =>
       send({ cmd: 'PARTICIPANT_LIST', data: ids.map((id) => ({ id, role: id === 'host' ? 'OWNER' : 'GUEST' })) }),
+    /** Every message shown over the board so far. */
+    callouts: () => created.filter((n) => n.className.startsWith('board-callout')).map((n) => n.textContent),
     lastState: () => sent('STATE_SYNC').at(-1)?.state ?? null,
     stop: () => doc.getElementById('btn-confirm-lobby-yes').click(),
   };

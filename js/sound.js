@@ -10,7 +10,7 @@ const CLIP_FILES = {
   diceShake2: './assets/sounds/dice-shake-2.mp3',
   diceThrow1: './assets/sounds/dice-throw-1.mp3',
   chipLay1: './assets/sounds/chip-lay-1.mp3',
-  chipsCollide: './assets/sounds/chips-collide.mp3?v=20261220zs',
+  chipsCollide: './assets/sounds/chips-collide.mp3?v=20261220zu',
   sixChime: './assets/sounds/six-chime.mp3',
   safeChime: './assets/sounds/safe-chime.mp3',
   homeChime: './assets/sounds/home-chime.mp3',
@@ -249,18 +249,19 @@ export function createSoundEngine() {
       }
     },
 
-    playCapture(streak = 1, isRevenge = false) {
+    playCapture(streak = 1, level = 1) {
       if (isEffectivelyMuted()) return;
       const semitoneBoost = Math.pow(2, Math.min(Math.max(streak - 1, 0), 4) / 6);
       const played = playClip('chipsCollide', {
-        volume: isRevenge ? 0.92 : 0.85,
+        volume: level >= 2 ? 0.92 : 0.85,
         rate: 0.96 + Math.min(streak - 1, 3) * 0.05,
       });
       if (!played) {
         tone(420, 0, 0.1, 'sawtooth', 0.055, 160);
         tone(587.33 * semitoneBoost, 0.06, 0.12, 'triangle', 0.07, 880 * semitoneBoost);
       }
-      if (isRevenge || streak >= 2) {
+      if (level >= 3) tone(98, 0, 0.26, 'sine', 0.12, 49); // Low thud under the biggest captures
+      if (level >= 2) {
         tone(783.99 * semitoneBoost, 0.15, 0.18, 'triangle', 0.075, 1046.5 * semitoneBoost);
       }
     },

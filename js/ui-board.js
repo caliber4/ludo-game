@@ -20,7 +20,7 @@ import {
   getRollStakes,
   isHomeUnlocked,
   isTokenShielded,
-} from './ludo-engine.js?v=20261220zt';
+} from './ludo-engine.js?v=20261220zu';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -433,9 +433,9 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
     window.requestAnimationFrame(tick);
   };
 
-  const spawnBurst = (x, y, kind = 'capture', accentColor = '#EE1D17') => {
+  const spawnBurst = (x, y, kind = 'capture', accentColor = '#EE1D17', level = 1) => {
     if (isReducedMotion()) return;
-    const count = kind === 'home' ? 14 : kind === 'safe' ? 8 : 10;
+    const count = kind === 'home' ? 14 : kind === 'safe' ? 8 : 6 + level * 4;
     const palette =
       kind === 'home'
         ? ['#EE1D17', '#009B3F', '#F8DA16', '#1EA7F2']
@@ -446,7 +446,7 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
     const pieces = [];
     for (let i = 0; i < count; i += 1) {
       const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.25;
-      const dist = (kind === 'home' ? 1.55 : 0.92) + Math.random() * 0.45;
+      const dist = (kind === 'home' ? 1.55 : 0.67 + level * 0.25) + Math.random() * 0.45;
       const fill = palette[i % palette.length];
       const node =
         kind === 'safe'
@@ -493,7 +493,7 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
     window.requestAnimationFrame(step);
   };
 
-  const triggerShake = () => {
+  const triggerShake = (level = 1) => {
     if (isReducedMotion()) return;
     const frame = container.closest('.board-frame');
     if (!frame) return;
@@ -502,6 +502,7 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
       shakeTimer = null;
     }
     frame.classList.remove('is-shaking');
+    frame.style.setProperty('--shake', String(0.75 + level * 0.25));
     void frame.offsetWidth;
     frame.classList.add('is-shaking');
     shakeTimer = window.setTimeout(() => {
@@ -1304,6 +1305,7 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
       let [curX, curY] = rot(...getTokenGridCoords(color, tokenIndex, fromPos));
       if (fromPos < 0) curY += 0.16;
       const isEntering = fromPos < 0 && toPos === 0;
+      const captureLevel = opts.captured?.length > 0 ? Math.min(3, Math.max(1, opts.captureLevel || 1)) : 0;
       const isHighPayoff = Boolean(
         (opts.captured && opts.captured.length > 0) ||
         opts.finishedToken ||
@@ -1325,8 +1327,9 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
           const isLast = i === path.length - 1;
           const isCrescendo = isHighPayoff && i >= Math.max(0, path.length - 2);
           const targetScale = toPos === FINISH_POS && isLast ? 0.64 : 0.96;
-          const hopLift = isCrescendo ? 0.62 : 0.38;
-          const hopDur = isCrescendo ? 210 : 150;
+          const isFinalBlow = isLast && (captureLevel === 3 || opts.winsMatch);
+          const hopLift = isCrescendo ? 0.62 + Math.max(0, captureLevel - 1) * 0.1 : 0.38;
+          const hopDur = isFinalBlow ? 330 : isCrescendo ? 210 : 150;
           await animateArc(node, curX, curY, tx, ty, hopLift, targetScale, hopDur, myToken);
           if (myToken !== animToken) return false;
           onStepSound?.(i);
@@ -1344,9 +1347,9 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
       const [endX, endY] = path[path.length - 1];
       if (opts.captured && opts.captured.length > 0) {
         opts.onCapture?.();
-        spawnBurst(endX, endY, 'capture', pal.fill);
-        triggerShake();
-        await new Promise((r) => window.setTimeout(r, 95));
+        spawnBurst(endX, endY, 'capture', pal.fill, captureLevel);
+        triggerShake(captureLevel);
+        await new Promise((r) => window.setTimeout(r, [95, 160, 240][captureLevel - 1]));
         if (myToken !== animToken) return false;
 
         const capturedFrom = Array.isArray(opts.capturedFrom) ? opts.capturedFrom : [];

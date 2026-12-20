@@ -27,6 +27,7 @@ const sum = {};
 const add = (key, by = 1) => { sum[key] = (sum[key] || 0) + by; };
 const wins = colors.map(() => 0);
 const situations = {};
+const captureCounts = [];
 let faceGap = 0;
 
 for (let g = 0; g < total; g += 1) {
@@ -36,6 +37,7 @@ for (let g = 0; g < total; g += 1) {
   let s = E.startGame(lobby, rng).state;
   const hero = colors[g % colors.length];
   const progress = [];
+  const reached = {}; // Openings already counted for this match
   const locked = {};
   const worstLock = {};
   while (s.phase === 'playing') {
@@ -60,14 +62,37 @@ for (let g = 0; g < total; g += 1) {
     }
     if (r.error) throw new Error(r.error);
     s = r.state;
+    const turn = s.rollCount / colors.length;
+    if (r.event.type === 'capture' && !reached.capture) { reached.capture = true; add('firstCapture', s.rollCount); }
+    for (const x of colors) {
+      const out = s.tokens[x].slice(0, limit).filter((p) => p >= 0).length;
+      for (const n of [1, 2]) {
+        if (out < n || reached[x + n]) continue;
+        reached[x + n] = true;
+        add(`out${n}`, turn);
+        add(`out${n}Count`);
+        if (n === 1 && turn > 6) add('slowStart');
+      }
+    }
     for (const id of s.director.situations || []) situations[id] = (situations[id] || 0) + 1;
   }
+  captureCounts.push(colors.reduce((n, c) => n + s.capturesCount[c], 0));
   const winner = s.rankings[0];
   wins[colors.indexOf(winner)] += 1;
   if (winner === hero) add('hero');
   add('leads', s.telemetry.leadChanges);
   const at80 = progress[Math.floor(progress.length * 0.8)];
   if (colors[at80.indexOf(Math.max(...at80))] === winner) add('lead80');
+  for (const share of [0.9, 0.95]) {
+    const then = progress[Math.floor(progress.length * share)];
+    if (colors[then.indexOf(Math.max(...then))] === winner) add(`lead${share * 100}`);
+  }
+  // How far the runner-up still had to go, and whether they were one good turn from winning too
+  const full = limit * (E.FINISH_POS + 1);
+  const left = Math.min(...colors.filter((c) => c !== winner).map((c) => full - E.getPlayerProgress(s, c)));
+  add('margin', left);
+  if (left <= full * 0.06) add('close');
+  if (left >= full * 0.3) add('runaway');
   for (const c of colors) {
     add('captures', s.capturesCount[c]);
     const counts = s.telemetry.rollHistogram[c];
@@ -83,12 +108,17 @@ for (let g = 0; g < total; g += 1) {
 
 const per = (key) => Number(((sum[key] || 0) / total).toFixed(1));
 const pct = (key, of) => Number(((100 * (sum[key] || 0)) / of).toFixed(1));
+captureCounts.sort((a, b) => a - b);
+const mean = (key) => Number((sum[key] / sum[`${key}Count`]).toFixed(1));
 console.log(JSON.stringify({
   setup: `${format} ${players}p${teams ? ' teams' : ''}${skill ? ' skill' : ''} x${total}`,
-  rolls: per('rolls'), captures: per('captures'), leadChanges: per('leads'), nearMisses: per('near'),
+  rolls: per('rolls'), captures: per('captures'),
+  captures90: `${captureCounts[Math.floor(total * 0.05)]}-${captureCounts[Math.floor(total * 0.95)]}`, firstCapture: per('firstCapture'),
+  firstOutTurn: mean('out1'), secondOutTurn: mean('out2'), 'out>6turns%': pct('slowStart', total * colors.length), leadChanges: per('leads'), nearMisses: per('near'),
   rollsPerMessage: sum.moments ? Number((sum.rolls / sum.moments).toFixed(1)) : null,
   'noMove%': pct('dead', sum.rolls), 'loserYardEnd%': pct('yardEnd', sum.losers), 'loserNoneHome%': pct('noneHome', sum.losers),
-  'locked8%': pct('lock8', total * colors.length), 'leaderAt80Wins%': pct('lead80', total),
+  'locked8%': pct('lock8', total * colors.length), 'leaderAt80/90/95Wins%': ['lead80', 'lead90', 'lead95'].map((k) => pct(k, total)).join('/'),
+  finishMargin: per('margin'), 'closeFinish%': pct('close', total), 'runaway%': pct('runaway', total),
   ...(skill ? { 'skilledBotWins%': pct('hero', total) } : {}),
   'seatWins%': wins.map((w) => Math.round((100 * w) / total)).join('/'), maxFaceGap: faceGap,
 }));

@@ -145,6 +145,19 @@ test('A capture plays through and the capturing player rolls again', async () =>
   app.stop();
 });
 
+test('A capture names both players, and a close finish is named in the result', async () => {
+  const app = await loadHost(match({ next: { ruby: 3, saffron: 2 }, tokens: { ruby: [1, -1, -1, -1], saffron: [30, -1, -1, -1] } }));
+  app.el('btn-roll').click();
+  assert.ok(await until(() => app.callouts().includes('Red caught Yellow!')), app.callouts().join(' | '));
+  app.stop();
+
+  const last = await loadHost(match({ next: { ruby: 2, saffron: 2 }, tokens: { ruby: [F, F, F, 54], saffron: [F, F, F, 50] } }));
+  last.el('btn-roll').click();
+  assert.ok(await until(() => last.el('victory-sub').textContent === 'Photo finish'), last.el('victory-sub').textContent);
+  assert.equal(last.el('victory-sub').hidden, false);
+  last.stop();
+});
+
 test('An unseated late joiner can take over a bot seat, but cannot steal an active player seat', async () => {
   const app = await loadHost(match({ rules: { allowBots: true } }));
   try {

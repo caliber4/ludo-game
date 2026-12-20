@@ -5,6 +5,7 @@
  */
 
 import {
+  ENDING_TEXT,
   MOMENT_TEXT,
   COLORS,
   COLOR_META,
@@ -28,10 +29,10 @@ import {
   removePlayer,
   chooseBotMove,
   activeSeatColors,
-} from './ludo-engine.js?v=20261220zt';
-import { createBoardRenderer } from './ui-board.js?v=20261220zt';
-import { createFree4TalkBridge, ROLE, DISPLAY_MODE } from './free4talk.js?v=20261220zt';
-import { createSoundEngine } from './sound.js?v=20261220zt';
+} from './ludo-engine.js?v=20261220zu';
+import { createBoardRenderer } from './ui-board.js?v=20261220zu';
+import { createFree4TalkBridge, ROLE, DISPLAY_MODE } from './free4talk.js?v=20261220zu';
+import { createSoundEngine } from './sound.js?v=20261220zu';
 
 const STORAGE_THEME = 'royal_ludo_theme';
 const STORAGE_MUTED = 'royal_ludo_muted';
@@ -1003,7 +1004,7 @@ function playEventSound(ev, { skipRollFeedback = false } = {}) {
   if (!ev) return;
   switch (ev.type) {
     case 'capture':
-      sound.playCapture(ev.captureStreak || 1, Boolean(ev.isRevenge));
+      sound.playCapture(ev.captureStreak || 1, ev.captureLevel || 1);
       break;
     case 'safe':
       sound.playSafe();
@@ -1845,6 +1846,7 @@ async function applyGuestStateSync(incoming, historyCopy, syncedTurnEndsAt, isNe
     Boolean(ev.dice) &&
     rollKey !== app.lastProcessedRollKey;
 
+  let moveResult = null;
   if (isNewRollEvent) {
     app.lastProcessedRollKey = rollKey;
     const quickFinish = Boolean(app.guestReceivedRollStart);
@@ -1861,7 +1863,7 @@ async function applyGuestStateSync(incoming, historyCopy, syncedTurnEndsAt, isNe
     if (!isInitialGuestSync && nextMove && nextMove.seq > prevMoveSeq && incoming.phase !== 'lobby') {
       let guardTimer = null;
       try {
-        await Promise.race([
+        moveResult = await Promise.race([
           animateCompletedMove(nextMove, ev),
           new Promise((resolve) => {
             guardTimer = window.setTimeout(() => {
@@ -1882,7 +1884,7 @@ async function applyGuestStateSync(incoming, historyCopy, syncedTurnEndsAt, isNe
   app.state = incoming;
   app.displayDice = incoming.dice || (isRollEventType && ev?.dice ? ev.dice : 0);
   if (isNewEvent || isInitialGuestSync) {
-    playEventSound(ev, { skipRollFeedback: isNewRollEvent });
+    if (!moveResult?.captureSoundPlayed) playEventSound(ev, { skipRollFeedback: isNewRollEvent });
     announce(ev ? ev.message : '');
   }
   noteSeatRemoval();
@@ -1937,12 +1939,14 @@ async function animateCompletedMove(move, ev) {
         captured: leg.captured,
         capturedFrom: move.capturedFrom,
         direct: leg.direct,
+        captureLevel: ev?.captureLevel,
+        winsMatch: isLast && ev?.type === 'match_finished',
         finishedToken: isLast && move.finishedToken,
         landedSafe: isLast && Boolean(ev?.landedSafe),
         suspense: move.isRevenge || ev?.type === 'match_finished' ? 'clutch' : 'normal',
         onCapture: () => {
           captureSoundPlayed = true;
-          sound.playCapture(ev?.captureStreak || 1, Boolean(ev?.isRevenge || move.isRevenge));
+          sound.playCapture(ev?.captureStreak || 1, ev?.captureLevel || 1);
         },
       }
     );
@@ -1954,16 +1958,20 @@ async function animateCompletedMove(move, ev) {
 function showEventCallout(ev) {
   if (!ev) return;
   const bonusText = ev.bonus ? ' Roll again' : '';
+  const victims = [...new Set((ev.captured || []).map((hit) => COLOR_META[hit.color].name))].join(' and ');
   if (MOMENT_TEXT[ev.moment]) {
     const tone = ev.type === 'capture' ? 'capture' : ev.type === 'home' ? 'home' : 'safe';
-    board.showCallout(`${MOMENT_TEXT[ev.moment]}${bonusText}`, tone);
+    board.showCallout(`${MOMENT_TEXT[ev.moment]}${ev.type === 'capture' ? '' : bonusText}`, tone);
   } else if (ev.type === 'capture') {
     if (ev.isRevenge) {
-      board.showCallout(`Revenge!${bonusText}`, 'capture');
+      board.showCallout(`Revenge on ${victims}!`, 'capture');
     } else if ((ev.captureStreak || 0) >= 2) {
       board.showCallout(`${ev.captureStreak} captures in a row`, 'capture');
     } else {
-      board.showCallout(`Captured!${bonusText}`, 'capture');
+      board.showCallout(
+        ev.captureLevel >= 3 ? `${victims} caught near home!` : `${COLOR_META[ev.color].name} caught ${victims}!`,
+        'capture'
+      );
     }
   } else if (ev.type === 'player_finished') {
     board.showCallout('All pieces home!', 'home');
@@ -2003,7 +2011,7 @@ async function runDiceTumble(finalValue, outcomeType = 'rolled', quickFinish = f
 
   if (!reduced) {
     const isTense = suspense === 'high' || suspense === 'clutch';
-    const spinMs = quickFinish ? (isTense ? 420 : 320) : (isTense ? 820 : 720);
+    const spinMs = quickFinish ? (isTense ? 420 : 320) : { high: 820, clutch: 980 }[suspense] || 720;
     dom.dieFace.classList.add('is-cube-active');
     dom.dieFace.innerHTML = renderDieCubeHtml();
     const cube = dom.dieFace.querySelector?.('.die-cube');
@@ -3363,10 +3371,8 @@ function renderVictoryDialog() {
 
   const isRush = app.state.rules?.matchFormat === 'rush';
   dom.victoryTitle.textContent = formatWinnerHeading(app.state);
-  dom.victorySub.textContent = isRush
-    ? 'Ranked by points.'
-    : '';
-  dom.victorySub.hidden = !isRush;
+  dom.victorySub.textContent = [ENDING_TEXT[app.state.lastEvent?.ending], isRush && 'Ranked by points.'].filter(Boolean).join('. ');
+  dom.victorySub.hidden = !dom.victorySub.textContent;
 
   dom.standingsList.innerHTML = '';
   app.state.rankings.forEach((color, idx) => {

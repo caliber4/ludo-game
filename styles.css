@@ -937,10 +937,10 @@ select,
 
 @keyframes board-shake {
   0%, 100% { transform: translate3d(0, 0, 0); }
-  20% { transform: translate3d(-4px, 2px, 0); }
-  40% { transform: translate3d(4px, -2px, 0); }
-  60% { transform: translate3d(-3px, -1px, 0); }
-  80% { transform: translate3d(2px, 2px, 0); }
+  20% { transform: translate3d(calc(var(--shake, 1) * -4px), calc(var(--shake, 1) * 2px), 0); }
+  40% { transform: translate3d(calc(var(--shake, 1) * 4px), calc(var(--shake, 1) * -2px), 0); }
+  60% { transform: translate3d(calc(var(--shake, 1) * -3px), calc(var(--shake, 1) * -1px), 0); }
+  80% { transform: translate3d(calc(var(--shake, 1) * 2px), calc(var(--shake, 1) * 2px), 0); }
 }
 
 @keyframes die-wait-shake {

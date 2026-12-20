@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  COLORS, FINISH_POS as F, MOMENT_TEXT, SITUATION_IDS, applyMove, applyRoll, chooseBotMove, createLobbyState, startGame,
+  COLORS, ENDING_TEXT, FINISH_POS as F, MOMENT_TEXT, SITUATION_IDS, applyMove, applyRoll, chooseBotMove, createLobbyState, startGame,
 } from '../js/ludo-engine.js';
 
 const Y = -1;
@@ -111,6 +111,10 @@ const CASES = {
   yard_late: [{ tokens: { ruby: [F, F, 32], saffron: [F, 5] }, die: 2, token: 2 }, { tokens: { ruby: [F, F, 32], saffron: [F, 5, 5, 5] } }],
   dry_spell: [{ story: { dryTurns: { ruby: 3 } }, die: 3 }, { story: {} }],
   one_to_go: [{ tokens: { ruby: [F, F, 54] }, die: 2, token: 2 }, { tokens: { ruby: [F, 5, 54] } }],
+  match_point: [
+    { tokens: { ruby: [5], saffron: [F, F, F, 52] }, die: 2, token: 0 },
+    { tokens: { ruby: [5], saffron: [F, F, 5, 52] } },
+  ],
   exact_wait: [{ tokens: { ruby: [F, F, F, 54] }, die: 5 }, { tokens: { ruby: [F, F, F] } }],
   leader_waits: [
     { tokens: { ruby: [F, F, F, 54], saffron: [F, F, F, 20] }, die: 5 },
@@ -137,7 +141,7 @@ const CASES = {
 
 test('Every match situation is covered by a case below', () => {
   assert.deepEqual(Object.keys(CASES).sort(), [...SITUATION_IDS].sort());
-  assert.equal(SITUATION_IDS.length, 54);
+  assert.equal(SITUATION_IDS.length, 55);
 });
 
 for (const [id, [yes, change]] of Object.entries(CASES)) {
@@ -168,7 +172,9 @@ function shareOf(face, options) {
   return hits / 6000;
 }
 
-const chase = { tokens: { ruby: [10], saffron: [38, 30] } }; // a 2 catches the leader
+/** Past the opening, just after a capture, so neither of those leans applies. */
+const settled = { rollCount: 100, story: { lastHitAt: { sapphire: 100 } } };
+const chase = { ...settled, tokens: { ruby: [10, 0, 0], saffron: [38, 30] } }; // a 2 catches the leader
 
 test('Quiet matches lean toward action, and several shocks in a row bring plain dice back', () => {
   const quiet = shareOf(2, { ...chase, director: { heat: 0 } });
@@ -178,8 +184,8 @@ test('Quiet matches lean toward action, and several shocks in a row bring plain 
 });
 
 test('A stranded player gets help to leave the yard even during a calm spell, but never a certain 6', () => {
-  const late = { tokens: { ruby: [F, 10], saffron: [F, F, F, 20] }, director: { heat: 6 } };
-  const early = { tokens: { ruby: [F, 10], saffron: [F, 20] }, director: { heat: 6 } };
+  const late = { ...settled, tokens: { ruby: [F, 10, 0], saffron: [F, F, F, 20] }, director: { heat: 6 } };
+  const early = { ...settled, tokens: { ruby: [F, 10, 0], saffron: [F, 20] }, director: { heat: 6 } };
   const share = shareOf(6, late);
   assert.ok(share > 0.4 && share < 0.65, `late ${share}`);
   assert.ok(shareOf(6, early) < 0.25);
@@ -199,9 +205,87 @@ test('Late captures of a player already far behind are rarer, never impossible',
 });
 
 test('In 2v2 the dice never help a player hunt their own partner', () => {
-  const tokens = { ruby: [10], saffron: [38, 30], emerald: [5], sapphire: [5] };
-  const share = shareOf(2, { seats: 4, rules: { teamMode: true }, tokens });
+  const tokens = { ruby: [10, 0, 0], saffron: [38, 30], emerald: [5], sapphire: [5] };
+  const share = shareOf(2, { ...settled, seats: 4, rules: { teamMode: true }, tokens });
   assert.ok(Math.abs(share - 1 / 6) < 0.025, `${share}`);
+});
+
+/** Past the opening, with the last capture `ago` rolls back. Only a 2 captures. */
+const hunt = (ago, options = {}) => shareOf(2, {
+  seats: 4, tokens: { ruby: [10, 0, 0], emerald: [30, 30, 0], saffron: [38, 0, 0] }, rollCount: 100, director: { heat: 6 },
+  ...options, story: { lastHitAt: { sapphire: 100 - ago }, ...options.story },
+});
+
+test('Captures get likelier while nobody is caught and ease off right after one', () => {
+  const [fresh, quiet, long] = [0, 10, 40].map((ago) => hunt(ago));
+  assert.ok(Math.abs(fresh - 1 / 6) < 0.025, `just after a capture ${fresh}`);
+  assert.ok(quiet > fresh + 0.02 && long > quiet + 0.02, `${fresh} ${quiet} ${long}`);
+  assert.ok(long < 0.5, `a capture is never close to certain: ${long}`);
+});
+
+test('Capture pressure ignores how many captures a match has already had', () => {
+  const none = hunt(20, { capturesCount: { ruby: 0, emerald: 0, saffron: 0, sapphire: 0 } });
+  const many = hunt(20, { capturesCount: { ruby: 30, emerald: 30, saffron: 30, sapphire: 30 } });
+  assert.equal(none, many);
+});
+
+test('A player with one piece on the track is hunted less', () => {
+  assert.ok(hunt(40, { tokens: { ruby: [10, 0, 0], emerald: [30, 30, 0], saffron: [38] } }) < hunt(40) - 0.03);
+});
+
+test('In 2v2 a long quiet spell still never helps a player hunt their partner', () => {
+  assert.ok(Math.abs(hunt(40, { rules: { teamMode: true } }) - 1 / 6) < 0.025);
+});
+
+test('The opening brings pieces out sooner, then the lean fades', () => {
+  const tokens = { ruby: [5], saffron: [12] };
+  const [start, middle, later] = [0, 14, 60].map((rollCount) => shareOf(6, { tokens, rollCount, director: { heat: 6 } }));
+  assert.ok(start > 0.3 && start < 0.65, `start ${start}`);
+  assert.ok(start > middle && middle > later, `${start} ${middle} ${later}`);
+  assert.ok(shareOf(6, { tokens: { ruby: [5, 9, 3], saffron: [12] }, director: { heat: 6 } }) < start - 0.1);
+});
+
+test('Near the finish, whoever is ahead rolls plain dice for home while chasers are still helped', () => {
+  const base = { ...settled, director: { heat: 6 } };
+  const ahead = shareOf(2, { ...base, tokens: { ruby: [F, F, 54, 20], saffron: [F, F, 20, 20] } });
+  const behind = shareOf(2, { ...base, tokens: { ruby: [F, F, 54, 20], saffron: [F, F, F, 40] } });
+  assert.ok(ahead < behind - 0.04, `${ahead} ${behind}`);
+});
+
+test('A player one roll from winning is announced, and so is a win that gets stopped', () => {
+  const point = applyMove(applyRoll(setup({ tokens: { ruby: [5], saffron: [F, F, F, 52] }, rollCount: 90 }), 2).state, 0);
+  assert.equal(point.event.moment, 'match_point');
+  const stopped = captureEvent({ tokens: { ruby: [17], saffron: [F, F, F, 46] }, rollCount: 90 });
+  assert.equal(stopped.moment, 'win_stopped');
+});
+
+test('In 2v2 a first finisher is not announced as a winner', () => {
+  const tokens = { ruby: [5], emerald: [F, F, F, 52], saffron: [5], sapphire: [5] };
+  const found = (rules) => situationsOf({ seats: 4, rules: { teamMode: true, ...rules }, tokens, die: 2, token: 0 });
+  assert.ok(!found({ firstWinnerEnds: false }).includes('match_point'));
+  assert.ok(found({ firstWinnerEnds: true }).includes('match_point'));
+});
+
+test('The result says what kind of finish it was', () => {
+  const ending = (options) => applyMove(applyRoll(setup(options), 2).state, 3).event.ending;
+  assert.equal(ending({ tokens: { ruby: [F, F, F, 54], saffron: [F, F, F, 50] } }), 'photo_finish');
+  assert.equal(ending({ tokens: { ruby: [F, F, F, 54] }, story: { maxGap: { ruby: 60 } } }), 'comeback_win');
+  assert.equal(ending({ tokens: { ruby: [F, F, F, 54], saffron: [5] } }), null);
+  assert.deepEqual(Object.keys(ENDING_TEXT), ['comeback_win', 'photo_finish']);
+});
+
+/** The event from Red capturing Yellow with `options` changed. */
+const captureEvent = (options) => applyMove(applyRoll(setup({ ...capture, ...options }), 3).state, 0).event;
+
+test('Captures are graded by how much they matter', () => {
+  const level = (options) => captureEvent(options).captureLevel;
+  assert.equal(level({}), 1);
+  assert.equal(level({ telemetry: { lastCapturer: { ruby: 'saffron' } } }), 2, 'revenge');
+  assert.equal(level({ telemetry: { captureStreak: { ruby: 1 } } }), 2, 'second in a row');
+  assert.equal(level({ rollCount: 40 }), 2, 'leader caught');
+  assert.equal(level({ telemetry: { captureStreak: { ruby: 2 } } }), 3, 'third in a row');
+  assert.equal(level({ tokens: { ruby: [17], saffron: [46] } }), 3, 'close to home');
+  assert.equal(applyMove(applyRoll(setup({ tokens: { ruby: [1] } }), 3).state, 0).event.captureLevel, 0);
 });
 
 test('A match saved by an older version keeps playing', () => {
