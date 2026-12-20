@@ -28,10 +28,10 @@ import {
   removePlayer,
   chooseBotMove,
   activeSeatColors,
-} from './ludo-engine.js?v=20261220zs';
-import { createBoardRenderer } from './ui-board.js?v=20261220zs';
-import { createFree4TalkBridge, ROLE, DISPLAY_MODE } from './free4talk.js?v=20261220zs';
-import { createSoundEngine } from './sound.js?v=20261220zs';
+} from './ludo-engine.js?v=20261220zt';
+import { createBoardRenderer } from './ui-board.js?v=20261220zt';
+import { createFree4TalkBridge, ROLE, DISPLAY_MODE } from './free4talk.js?v=20261220zt';
+import { createSoundEngine } from './sound.js?v=20261220zt';
 
 const STORAGE_THEME = 'royal_ludo_theme';
 const STORAGE_MUTED = 'royal_ludo_muted';
@@ -339,7 +339,7 @@ const app = {
   displayDice: 0,
   lastVictorySeq: -1,
   lastNoticeAction: null,
-  theme: 'light',
+  theme: 'dark',
   boardRotation: 0,
   rotationOffset: 0,
   botsEnabled: false,
@@ -451,7 +451,7 @@ function recordMatchStats(state) {
 }
 
 function applyTheme(theme) {
-  app.theme = theme === 'dark' ? 'dark' : 'light';
+  app.theme = theme === 'light' ? 'light' : 'dark';
   document.documentElement.setAttribute('data-theme', app.theme);
   writeStorage(STORAGE_THEME, app.theme);
   iframeCache.clear(); // Refresh Free4Talk name iframe color for dark/light readability.
@@ -4056,8 +4056,8 @@ window.addEventListener('keydown', (event) => {
 });
 
 // Initialize preferences and Free4Talk bridge
-const savedTheme = readStorage(STORAGE_THEME, 'light');
-app.theme = savedTheme === 'dark' ? 'dark' : 'light';
+const savedTheme = readStorage(STORAGE_THEME, 'dark');
+app.theme = savedTheme === 'light' ? 'light' : 'dark';
 document.documentElement.setAttribute('data-theme', app.theme);
 const savedVol = Number(readStorage(STORAGE_VOLUME, '85'));
 if (Number.isFinite(savedVol)) {
