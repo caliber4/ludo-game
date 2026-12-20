@@ -651,6 +651,8 @@ select,
   height: 100%;
   min-height: 0;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
   overscroll-behavior: contain;
   padding-right: 6px;
   scrollbar-gutter: stable;
@@ -1503,6 +1505,9 @@ body[data-phase='lobby'] .table-rail {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+  overscroll-behavior-y: contain;
   padding: 9px 11px 8px;
 }
 
@@ -2499,6 +2504,8 @@ body.is-minimized .app-shell {
   width: min(460px, calc(100vw - 24px));
   max-height: calc(100dvh - 32px);
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
   overscroll-behavior: contain;
   padding: 0;
   border: 1px solid var(--border-strong);
@@ -2950,10 +2957,45 @@ body.is-minimized .app-shell {
     container-type: inline-size;
   }
 
+  body[data-phase='lobby'] .app-shell,
+  body[data-phase='finished'] .app-shell,
+  body[data-phase='connecting'] .app-shell {
+    height: auto;
+    min-height: 100dvh;
+    overflow-y: auto;
+    overflow-x: hidden;
+    -webkit-overflow-scrolling: touch;
+    touch-action: pan-y;
+  }
+
   body[data-phase='lobby'] .app-main,
+  body[data-phase='finished'] .app-main,
   body[data-phase='connecting'] .app-main {
+    overflow: visible;
+    flex: 1 0 auto;
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr);
+    grid-template-rows: auto;
+  }
+
+  body[data-phase='lobby'] .table-rail {
+    height: auto;
+    overflow: visible;
+    padding-right: 0;
+    scrollbar-gutter: auto;
+  }
+
+  body[data-phase='lobby'] .lobby-card {
+    max-height: none;
+    overflow: visible;
+  }
+
+  body[data-phase='lobby'] .lobby-setup-step {
+    overflow-y: visible;
+  }
+
+  body[data-phase='lobby'] .lobby-footer {
+    position: sticky;
+    bottom: 0;
   }
 
   body[data-phase='playing'] .table-rail,
@@ -3179,10 +3221,13 @@ body.is-minimized .app-shell {
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
+  justify-content: safe center;
   gap: 10px;
   padding: 4px 0 6px;
-  overflow: hidden;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
 }
 
 .app-main.is-pods-layout .board-corner-layer {
