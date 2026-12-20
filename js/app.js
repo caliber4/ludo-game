@@ -29,10 +29,10 @@ import {
   removePlayer,
   chooseBotMove,
   activeSeatColors,
-} from './ludo-engine.js?v=20261221f';
-import { createBoardRenderer } from './ui-board.js?v=20261221f';
-import { createFree4TalkBridge, ROLE, DISPLAY_MODE } from './free4talk.js?v=20261221f';
-import { createSoundEngine } from './sound.js?v=20261221f';
+} from './ludo-engine.js?v=20261221g';
+import { createBoardRenderer } from './ui-board.js?v=20261221g';
+import { createFree4TalkBridge, ROLE, DISPLAY_MODE } from './free4talk.js?v=20261221g';
+import { createSoundEngine } from './sound.js?v=20261221g';
 
 const STORAGE_THEME = 'royal_ludo_theme';
 const STORAGE_MUTED = 'royal_ludo_muted';
@@ -2049,11 +2049,16 @@ async function runDiceTumble(finalValue, outcomeType = 'rolled', quickFinish = f
 
   if (!reduced) {
     const isTense = suspense === 'high' || suspense === 'clutch';
-    const spinMs = quickFinish ? (isTense ? 420 : 320) : { high: 820, clutch: 980 }[suspense] || 720;
+    const spinMs = quickFinish ? (isTense ? 360 : 280) : { high: 560, clutch: 620 }[suspense] || 480;
+    const prevFace = app.displayDice >= 1 && app.displayDice <= 6 ? app.displayDice : 1;
+    const measuredSize = Number(dom.dieFace.offsetWidth) || Number(dom.dieFace.getBoundingClientRect?.().width) || 46;
+    const half = measuredSize / 2;
+
     dom.dieFace.classList.add('is-cube-active');
     dom.dieFace.innerHTML = renderDieCubeHtml();
     const cube = dom.dieFace.querySelector?.('.die-cube');
     if (cube?.style) {
+      const [startX, startY] = DIE_FACE_ANGLES[prevFace] || [0, 0];
       const [baseX, baseY] = DIE_FACE_ANGLES[finalValue] || [0, 0];
       const swapAxes = Math.random() < 0.5;
       const turnsX = quickFinish ? 1 : (swapAxes ? 2 : 1);
@@ -2062,35 +2067,47 @@ async function runDiceTumble(finalValue, outcomeType = 'rolled', quickFinish = f
       const dirY = Math.random() < 0.5 ? 1 : -1;
       const endX = baseX + dirX * turnsX * 360;
       const endY = baseY + dirY * turnsY * 360;
-      const midX = Math.round(endX * 0.68);
-      const midY = Math.round(endY * 0.64);
-      const measuredSize = Number(dom.dieFace.offsetWidth) || Number(dom.dieFace.getBoundingClientRect?.().width) || 74;
-      const half = Math.round(measuredSize / 2);
-      const startFrame = `translate3d(0, 0, -${half}px) scale(0.96) rotateX(0deg) rotateY(0deg)`;
-      const midFrame = `translate3d(0, -6px, -${half}px) scale(0.86) rotateX(${midX}deg) rotateY(${midY}deg)`;
-      const endFrame = `translate3d(0, 0, -${half}px) scale(1) rotateX(${endX}deg) rotateY(${endY}deg)`;
+      const liftX = startX + (endX - startX) * 0.22;
+      const liftY = startY + (endY - startY) * 0.22;
+      const midX = startX + (endX - startX) * 0.62;
+      const midY = startY + (endY - startY) * 0.62;
+      const dropX = startX + (endX - startX) * 0.92;
+      const dropY = startY + (endY - startY) * 0.92;
+
+      const f0 = `translate3d(0, 0, -${half}px) scale(1) rotateX(${startX}deg) rotateY(${startY}deg)`;
+      const f1 = `translate3d(0, -10px, -${half}px) scale(1.16) rotateX(${liftX.toFixed(1)}deg) rotateY(${liftY.toFixed(1)}deg)`;
+      const f2 = `translate3d(0, -14px, -${half}px) scale(1.2) rotateX(${midX.toFixed(1)}deg) rotateY(${midY.toFixed(1)}deg)`;
+      const f3 = `translate3d(0, 1.5px, -${half}px) scale(0.95) rotateX(${dropX.toFixed(1)}deg) rotateY(${dropY.toFixed(1)}deg)`;
+      const f4 = `translate3d(0, 0, -${half}px) scale(1) rotateX(${endX}deg) rotateY(${endY}deg)`;
+
       if (typeof cube.animate === 'function') {
-        cube.style.transform = endFrame;
+        cube.style.transform = f4;
         const anim = cube.animate(
           [
-            { transform: startFrame },
-            { transform: midFrame, offset: 0.55 },
-            { transform: endFrame },
+            { transform: f0, offset: 0 },
+            { transform: f1, offset: 0.2 },
+            { transform: f2, offset: 0.56 },
+            { transform: f3, offset: 0.86 },
+            { transform: f4, offset: 1 },
           ],
           {
             duration: spinMs,
-            easing: 'cubic-bezier(0.18, 0.72, 0.28, 1)',
+            easing: 'cubic-bezier(0.25, 0.46, 0.45, 0.94)',
             fill: 'forwards',
           }
         );
         await Promise.race([
           anim.finished.catch(() => {}),
-          new Promise((r) => window.setTimeout(r, spinMs + 60)),
+          new Promise((r) => window.setTimeout(r, spinMs + 50)),
         ]);
+        if (token !== app.diceRollToken) {
+          anim.cancel?.();
+          return false;
+        }
       } else {
-        cube.style.transition = `transform ${spinMs}ms cubic-bezier(0.18, 0.72, 0.28, 1)`;
-        cube.style.transform = endFrame;
-        await new Promise((r) => window.setTimeout(r, spinMs + 40));
+        cube.style.transition = `transform ${spinMs}ms cubic-bezier(0.22, 0.61, 0.36, 1)`;
+        cube.style.transform = f4;
+        await new Promise((r) => window.setTimeout(r, spinMs + 30));
       }
     } else {
       await new Promise((r) => window.setTimeout(r, 120));
