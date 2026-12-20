@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
     <title>Ludo Pro for Free4Talk</title>
-    <link rel="icon" type="image/png" href="./icon.png?v=20261221b" />
-    <link rel="stylesheet" href="./styles.css?v=20261221b" />
+    <link rel="icon" type="image/png" href="./icon.png?v=20261221c" />
+    <link rel="stylesheet" href="./styles.css?v=20261221c" />
   </head>
   <body>
     <a class="skip-link" href="#board-heading">Skip to board</a>
@@ -161,13 +161,31 @@
 
             <p class="turn-hint sr-only" id="turn-hint"></p>
 
-            <div class="reactions-row" id="reactions-row" role="group" aria-label="Quick reactions">
-              <button type="button" class="react-btn" data-react="nice" aria-label="Flex" title="Flex"></button>
-              <button type="button" class="react-btn" data-react="oops" aria-label="Oops" title="Oops"></button>
-              <button type="button" class="react-btn" data-react="revenge" aria-label="Payback" title="Payback"></button>
-              <button type="button" class="react-btn" data-react="clutch" aria-label="Clutch 6" title="Clutch 6"></button>
-              <button type="button" class="react-btn" data-react="hurry" aria-label="Hurry up" title="Hurry up"></button>
-              <button type="button" class="react-btn" data-react="gg" aria-label="GG" title="GG"></button>
+            <div class="react-picker" id="react-picker">
+              <button
+                type="button"
+                class="react-toggle-btn"
+                id="btn-react-toggle"
+                aria-label="Send reaction"
+                aria-expanded="false"
+                aria-controls="reactions-row"
+                title="Reactions"
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="9.5" />
+                  <circle cx="9" cy="10" r="1" fill="currentColor" stroke="none" />
+                  <circle cx="15" cy="10" r="1" fill="currentColor" stroke="none" />
+                  <path d="M8.5 14.5c1 1.6 2.2 2.2 3.5 2.2s2.5-.6 3.5-2.2" />
+                </svg>
+              </button>
+              <div class="reactions-row" id="reactions-row" role="group" aria-label="Quick reactions">
+                <button type="button" class="react-btn" data-react="nice" aria-label="Flex" title="Flex"></button>
+                <button type="button" class="react-btn" data-react="oops" aria-label="Oops" title="Oops"></button>
+                <button type="button" class="react-btn" data-react="revenge" aria-label="Payback" title="Payback"></button>
+                <button type="button" class="react-btn" data-react="clutch" aria-label="Clutch 6" title="Clutch 6"></button>
+                <button type="button" class="react-btn" data-react="hurry" aria-label="Hurry up" title="Hurry up"></button>
+                <button type="button" class="react-btn" data-react="gg" aria-label="GG" title="GG"></button>
+              </div>
             </div>
           </section>
 
@@ -524,6 +542,6 @@
 
     <div class="sr-only" id="live-announcer" aria-live="polite" aria-atomic="true"></div>
 
-    <script type="module" src="./js/app.js?v=20261221b"></script>
+    <script type="module" src="./js/app.js?v=20261221c"></script>
   </body>
 </html>

@@ -29,10 +29,10 @@ import {
   removePlayer,
   chooseBotMove,
   activeSeatColors,
-} from './ludo-engine.js?v=20261221b';
-import { createBoardRenderer } from './ui-board.js?v=20261221b';
-import { createFree4TalkBridge, ROLE, DISPLAY_MODE } from './free4talk.js?v=20261221b';
-import { createSoundEngine } from './sound.js?v=20261221b';
+} from './ludo-engine.js?v=20261221c';
+import { createBoardRenderer } from './ui-board.js?v=20261221c';
+import { createFree4TalkBridge, ROLE, DISPLAY_MODE } from './free4talk.js?v=20261221c';
+import { createSoundEngine } from './sound.js?v=20261221c';
 
 const STORAGE_THEME = 'royal_ludo_theme';
 const STORAGE_MUTED = 'royal_ludo_muted';
@@ -203,6 +203,8 @@ const dom = {
   turnTimerVal: document.getElementById('turn-timer-val'),
   turnTimerFill: document.getElementById('turn-timer-fill'),
   turnHint: document.getElementById('turn-hint'),
+  reactPicker: document.getElementById('react-picker'),
+  btnReactToggle: document.getElementById('btn-react-toggle'),
   reactionsRow: document.getElementById('reactions-row'),
   lobbyPanel: document.getElementById('lobby-panel'),
   btnSeatRoom: document.getElementById('btn-seat-room'),
@@ -972,26 +974,26 @@ function getProfileElement(type, id, styleKey) {
   const isCorner = styleKey === 'corner' || isCornerActive;
   const isPod = styleKey === 'pod';
   const isTurn = styleKey === 'turn';
-  const color = isCornerActive
+  const color = isCorner
     ? '#FFFFFF'
     : app.theme === 'dark'
       ? '#F5F2F0'
       : '#16202E';
   const isVictory = styleKey === 'victory';
   const isWaiting = styleKey === 'waiting';
-  const avatarPx = isVictory ? '80px' : isPod ? '46px' : isWaiting ? '24px' : '28px';
+  const avatarPx = isVictory ? '80px' : isPod ? '44px' : isWaiting ? '24px' : '28px';
   const node =
     type === 'avatar'
       ? bridge.createClientIframe('avatar', id, { width: avatarPx, height: avatarPx })
       : bridge.createClientIframe('name', id, {
-          fontSize: isTurn ? '18px' : isPod ? '13px' : isCorner || isWaiting ? '12px' : '13px',
-          fontWeight: isTurn || isCorner || isPod ? '700' : '600',
+          fontSize: isTurn ? '18px' : isCorner || isPod ? '13px' : isWaiting ? '12px' : '13px',
+          fontWeight: isCorner ? '800' : isTurn || isPod ? '700' : '600',
           color,
-          lineHeight: isTurn ? '24px' : isPod ? '18px' : isCorner || isWaiting ? '16px' : '20px',
+          lineHeight: isTurn ? '24px' : isCorner || isPod ? '18px' : isWaiting ? '16px' : '20px',
           whiteSpace: 'nowrap',
           overflow: 'hidden',
           textOverflow: 'ellipsis',
-          maxWidth: isTurn ? '190px' : isPod ? '128px' : isCorner ? '96px' : isWaiting ? '110px' : '140px',
+          maxWidth: isTurn ? '190px' : isPod ? '128px' : isCorner ? '108px' : isWaiting ? '110px' : '140px',
         });
   iframeCache.set(cacheKey, node);
   return node;
@@ -3136,6 +3138,7 @@ function renderCornerPods() {
 
       const avatarWrap = document.createElement('div');
       avatarWrap.className = 'pod-avatar-wrap';
+      avatarWrap.title = seatLabel || getSeatName(color);
       if (seat.type === 'human' && app.mode === 'f4t' && seat.ownerId) {
         const avSlot = document.createElement('span');
         avSlot.className = 'player-avatar-slot pod-avatar-slot';
@@ -3156,6 +3159,13 @@ function renderCornerPods() {
         crown.innerHTML = CROWN_SVG;
         avatarWrap.appendChild(crown);
       }
+      if (isOffline) {
+        const offDot = document.createElement('span');
+        offDot.className = 'pod-away-dot';
+        offDot.setAttribute('title', 'Away');
+        offDot.setAttribute('aria-label', 'Away');
+        avatarWrap.appendChild(offDot);
+      }
 
       const dieSlot = document.createElement('div');
       dieSlot.className = 'pod-die-slot';
@@ -3163,57 +3173,11 @@ function renderCornerPods() {
       topRow.appendChild(avatarWrap);
       topRow.appendChild(dieSlot);
 
-      const bottomRow = document.createElement('div');
-      bottomRow.className = 'pod-bottom';
-
-      const nameRow = document.createElement('div');
-      nameRow.className = 'pod-name-row';
-
-      const nameWrap = document.createElement('div');
-      nameWrap.className = 'pod-name';
-      if (seat.type === 'human' && app.mode === 'f4t' && seat.ownerId && !seatLabel) {
-        const nm = document.createElement('span');
-        nm.className = 'player-name-slot pod-name-slot';
-        nm.appendChild(getProfileElement('name', seat.ownerId, 'pod'));
-        nameWrap.appendChild(nm);
-      } else {
-        const nm = document.createElement('span');
-        nm.className = 'pod-name-text';
-        nm.textContent = seatLabel || (seat.type === 'bot' ? `${meta.name} bot` : getSeatName(color));
-        nameWrap.appendChild(nm);
-      }
-      nameRow.appendChild(nameWrap);
-
       const timerSec = document.createElement('span');
       timerSec.className = 'pod-timer-sec';
-      nameRow.appendChild(timerSec);
-
-      const subRow = document.createElement('div');
-      subRow.className = 'pod-sub-row';
 
       const progress = document.createElement('div');
       progress.className = 'pod-progress';
-      subRow.appendChild(progress);
-
-      const badgesRow = document.createElement('div');
-      badgesRow.className = 'pod-badges';
-      if (isOffline) {
-        const offPill = document.createElement('span');
-        offPill.className = 'pod-badge pod-badge--away';
-        offPill.textContent = 'Away';
-        badgesRow.appendChild(offPill);
-      } else if (isMe) {
-        const youPill = document.createElement('span');
-        youPill.className = 'pod-badge pod-badge--you';
-        youPill.textContent = 'You';
-        badgesRow.appendChild(youPill);
-      }
-      if (badgesRow.children.length > 0) {
-        subRow.appendChild(badgesRow);
-      }
-
-      bottomRow.appendChild(nameRow);
-      bottomRow.appendChild(subRow);
 
       const timerTrack = document.createElement('div');
       timerTrack.className = 'pod-timer-track';
@@ -3223,7 +3187,8 @@ function renderCornerPods() {
       timerTrack.appendChild(timerFill);
 
       pod.appendChild(topRow);
-      pod.appendChild(bottomRow);
+      pod.appendChild(timerSec);
+      pod.appendChild(progress);
       pod.appendChild(timerTrack);
 
       ref = { pod, dieSlot, progress, timerTrack, timerFill, timerSec };
@@ -3867,10 +3832,35 @@ function renderAll() {
 
 /* Event Bindings */
 dom.btnRoll.addEventListener('click', handleRollRequest);
+function setReactPickerOpen(open) {
+  if (!dom.reactPicker || !dom.btnReactToggle) return;
+  dom.reactPicker.classList.toggle('is-open', open);
+  dom.btnReactToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+}
+
+dom.btnReactToggle?.addEventListener('click', (event) => {
+  event.stopPropagation();
+  const isOpen = dom.reactPicker?.classList.contains('is-open');
+  setReactPickerOpen(!isOpen);
+});
+
+document.addEventListener?.('click', (event) => {
+  if (!dom.reactPicker?.classList.contains('is-open')) return;
+  if (dom.reactPicker.contains?.(event.target)) return;
+  setReactPickerOpen(false);
+});
+
+document.addEventListener?.('keydown', (event) => {
+  if (event.key === 'Escape' && dom.reactPicker?.classList.contains('is-open')) {
+    setReactPickerOpen(false);
+  }
+});
+
 dom.reactionsRow.addEventListener('click', (event) => {
   const btn = event.target.closest('button[data-react]');
   if (!btn) return;
   handleReactionClick(btn.dataset.react);
+  setReactPickerOpen(false);
 });
 for (const btn of dom.reactionsRow.querySelectorAll('button[data-react]')) {
   const svg = REACTION_SVGS[btn.dataset.react];

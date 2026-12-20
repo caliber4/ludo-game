@@ -2658,7 +2658,7 @@ body.is-minimized .app-shell {
   flex: 1 1 120px;
 }
 
-/* Board-anchored corner seat pills, tap-to-roll button, stack badges & Rush clock */
+/* Clean yard-embedded player names (matches classic Ludo corner labels) */
 .board-corner-layer {
   position: absolute;
   inset: 0;
@@ -2671,30 +2671,36 @@ body.is-minimized .app-shell {
   transform: translate(-50%, -50%);
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  max-width: 37%;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.94);
-  border: 1.5px solid #252c36;
-  color: #16202e;
+  gap: 4px;
+  max-width: 38%;
+  padding: 0 4px;
+  border-radius: 6px;
+  background: transparent;
+  border: 0;
+  color: #ffffff;
   font-family: var(--font-ui);
-  font-size: 0.75rem;
-  font-weight: 700;
-  line-height: 1.25;
+  font-size: clamp(11px, 2.2vw, 14px);
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: 0.01em;
   white-space: nowrap;
-  box-shadow: 0 2px 6px rgba(16, 24, 36, 0.18);
+  text-shadow:
+    0 1px 0 #161415,
+    0 -1px 0 #161415,
+    1px 0 0 #161415,
+    -1px 0 0 #161415,
+    0 2px 4px rgba(0, 0, 0, 0.55);
+  box-shadow: none;
 }
 
-.board-corner-pill--ruby { border-color: var(--ruby-deep); }
-.board-corner-pill--emerald { border-color: var(--emerald-deep); }
-.board-corner-pill--saffron { border-color: var(--saffron-deep); }
-.board-corner-pill--sapphire { border-color: var(--sapphire-deep); }
-
 .board-corner-pill.is-active {
-  background: #16202e;
   color: #ffffff;
-  box-shadow: 0 0 0 2px #ffffff, 0 4px 10px rgba(16, 24, 36, 0.35);
+  text-shadow:
+    0 1px 0 #000000,
+    0 -1px 0 #000000,
+    1px 0 0 #000000,
+    -1px 0 0 #000000,
+    0 2px 6px rgba(0, 0, 0, 0.72);
 }
 
 .corner-pill-name {
@@ -3129,7 +3135,80 @@ body.is-minimized .app-shell {
 }
 
 .app-main.is-pods-layout .board-corner-layer {
+  display: block;
+}
+
+/* Reaction picker: single toggle button opens a compact floating tray */
+.react-picker {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.react-toggle-btn {
+  appearance: none;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-sunken);
+  color: var(--ink-primary);
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease, transform 120ms ease;
+}
+
+.react-toggle-btn svg {
+  width: 18px;
+  height: 18px;
+}
+
+.react-toggle-btn:hover {
+  border-color: var(--accent-solid);
+  transform: translateY(-1px);
+}
+
+.react-picker.is-open .react-toggle-btn {
+  border-color: var(--accent-solid);
+  background: color-mix(in srgb, var(--accent-solid) 18%, var(--bg-sunken));
+}
+
+.app-main.is-pods-layout .react-picker .reactions-row,
+.react-picker .reactions-row {
   display: none;
+  position: absolute;
+  bottom: calc(100% + 10px);
+  right: 0;
+  z-index: 40;
+  padding: 6px;
+  border-radius: 999px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+  gap: 4px;
+  flex-direction: row;
+  align-items: center;
+  margin: 0;
+}
+
+.app-main.is-pods-layout .react-picker.is-open .reactions-row,
+.react-picker.is-open .reactions-row {
+  display: flex;
+}
+
+[data-theme='dark'] .react-toggle-btn {
+  background: #1e1b1c;
+  border-color: #4b4447;
+  color: var(--ink-primary);
+}
+
+[data-theme='dark'] .react-picker .reactions-row {
+  background: #2d292a;
+  border-color: #4f484b;
 }
 
 /* Slim bottom control dock replaces the wide empty sidebar during play */
@@ -3154,10 +3233,10 @@ body.is-minimized .app-shell {
   align-items: center;
   justify-content: center;
   flex-wrap: nowrap;
-  gap: 12px;
+  gap: 10px;
   width: auto;
   max-width: 100%;
-  padding: 5px 10px 5px 14px;
+  padding: 4px 6px 4px 14px;
   border-radius: 999px;
   background: color-mix(in srgb, var(--bg-panel) 92%, transparent);
   border: 1px solid var(--border-subtle);
@@ -3177,16 +3256,6 @@ body.is-minimized .app-shell {
   font-weight: 600;
   color: var(--ink-secondary);
   white-space: nowrap;
-}
-
-.app-main.is-pods-layout .reactions-row {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  gap: 4px;
-  margin: 0;
-  padding: 0;
-  border: 0;
 }
 
 .app-main.is-pods-layout .react-btn {
@@ -3227,13 +3296,12 @@ body.is-minimized .app-shell {
 .corner-pod {
   --pod-accent: var(--accent-solid);
   position: relative;
-  display: flex;
+  display: inline-flex;
   flex-direction: column;
-  gap: 6px;
-  width: 176px;
+  width: auto;
   min-width: 0;
-  padding: 8px 9px 11px;
-  border-radius: 14px;
+  padding: 6px 7px 9px;
+  border-radius: 13px;
   background: linear-gradient(
     180deg,
     color-mix(in srgb, var(--bg-panel) 96%, #ffffff 4%) 0%,
@@ -3243,7 +3311,7 @@ body.is-minimized .app-shell {
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
   overflow: visible;
   z-index: 1;
-  opacity: 0.88;
+  opacity: 0.9;
   transition: border-color 180ms ease, box-shadow 180ms ease, opacity 180ms ease, transform 180ms ease;
 }
 
@@ -3455,20 +3523,46 @@ body.is-minimized .app-shell {
 }
 
 .pod-timer-sec {
-  flex-shrink: 0;
-  font-size: 0.72rem;
+  position: absolute;
+  z-index: 6;
+  font-size: 0.68rem;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
   line-height: 1;
   color: var(--ink-primary);
-  background: color-mix(in srgb, var(--pod-accent) 28%, var(--bg-sunken));
-  border: 1px solid color-mix(in srgb, var(--pod-accent) 55%, transparent);
-  padding: 2px 5px;
+  background: #191617;
+  border: 1.5px solid var(--pod-accent);
+  padding: 2px 6px;
   border-radius: 999px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
 }
+
+.corner-pod--tl .pod-timer-sec,
+.corner-pod--tr .pod-timer-sec {
+  bottom: -9px;
+}
+
+.corner-pod--bl .pod-timer-sec,
+.corner-pod--br .pod-timer-sec {
+  top: -9px;
+}
+
+.corner-pod--left .pod-timer-sec { left: 8px; }
+.corner-pod--right .pod-timer-sec { right: 8px; }
 
 .pod-timer-sec:empty {
   display: none;
+}
+
+.pod-away-dot {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  background: #f59e0b;
+  border: 1.5px solid #191617;
 }
 
 .pod-sub-row {
@@ -3605,15 +3699,15 @@ body.is-minimized .app-shell {
    --------------------------------------------------------------------- */
 @media (min-width: 720px) {
   .app-main.is-pods-layout .board-arena {
-    --board-side: min(calc(100dvh - 122px), calc(100vw - 416px), 620px);
+    --board-side: min(calc(100dvh - 118px), calc(100vw - 296px), 640px);
     display: grid;
-    grid-template-columns: 180px var(--board-side) 180px;
+    grid-template-columns: auto var(--board-side) auto;
     grid-template-rows: auto 1fr auto;
     grid-template-areas:
       'tl board tr'
       'gap-l board gap-r'
       'bl board br';
-    column-gap: 12px;
+    column-gap: 10px;
     row-gap: 0;
     align-items: stretch;
     justify-content: center;
@@ -3625,7 +3719,7 @@ body.is-minimized .app-shell {
   }
 
   .app-main.is-pods-layout .corner-pod {
-    width: 180px;
+    width: auto;
   }
 
   .app-main.is-pods-layout .board-pods {
@@ -3653,7 +3747,7 @@ body.is-minimized .app-shell {
 
 /* ---------------------------------------------------------------------
    Narrow / Split-screen / Portrait Phone: compact Ludo King vertical stack
-   where top & bottom pods match the exact board width cleanly.
+   where top & bottom [Avatar][Die] pods hug the board corners cleanly.
    --------------------------------------------------------------------- */
 @media (max-width: 719px) {
   .app-main.is-pods-layout {
@@ -3662,7 +3756,7 @@ body.is-minimized .app-shell {
   }
 
   .app-main.is-pods-layout .board-arena {
-    --board-side: min(calc(100vw - 20px), calc(100dvh - 344px), 520px);
+    --board-side: min(calc(100vw - 20px), calc(100dvh - 246px), 520px);
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -3677,9 +3771,10 @@ body.is-minimized .app-shell {
   }
 
   .app-main.is-pods-layout .board-pods {
-    width: max(var(--board-side), min(320px, calc(100vw - 16px)));
+    width: var(--board-side);
     max-width: calc(100vw - 16px);
     gap: 8px;
+    justify-content: space-between;
   }
 
   .app-main.is-pods-layout .board-fit {
@@ -3696,43 +3791,46 @@ body.is-minimized .app-shell {
 
   .corner-pod,
   .corner-pod-spacer {
-    flex: 1 1 0;
+    flex: 0 0 auto;
     width: auto;
     min-width: 0;
   }
 
   .corner-pod {
-    padding: 5px 7px 8px;
-    gap: 3px;
+    padding: 5px 6px 8px;
+  }
+
+  .pod-top {
+    gap: 6px;
   }
 
   .pod-avatar-wrap {
-    width: 36px;
-    height: 36px;
+    width: 38px;
+    height: 38px;
     border-radius: 9px;
   }
 
   .pod-avatar-slot,
   .pod-avatar-fallback {
-    width: 32px;
-    height: 32px;
+    width: 34px;
+    height: 34px;
     border-radius: 7px;
   }
 
   .pod-avatar-slot iframe {
-    width: 34px;
-    height: 34px;
+    width: 36px;
+    height: 36px;
   }
 
   .pod-die-slot,
   .pod-die-slot .roll-btn {
-    width: 42px;
-    height: 42px;
+    width: 44px;
+    height: 44px;
     border-radius: 10px;
   }
 
   .pod-die-slot .die-face {
-    --die-size: 36px;
+    --die-size: 38px;
     border-radius: 7px;
   }
 
@@ -3740,30 +3838,21 @@ body.is-minimized .app-shell {
     border-radius: 7px;
   }
 
-  .pod-name-slot {
-    max-width: 96px;
-  }
-
-  .pod-name-text {
-    font-size: 0.76rem;
-    line-height: 16px;
-  }
-
   .app-main.is-pods-layout .table-rail {
     max-width: calc(100vw - 16px);
   }
 
   .app-main.is-pods-layout .turn-card {
-    padding: 6px 10px;
-    gap: 6px;
-    flex-direction: column;
-    border-radius: 16px;
+    padding: 4px 6px 4px 12px;
+    gap: 8px;
+    flex-direction: row;
+    border-radius: 999px;
     max-width: 100%;
   }
 
   .app-main.is-pods-layout .turn-status {
     font-size: 0.74rem;
-    max-width: calc(100vw - 44px);
+    max-width: calc(100vw - 96px);
     overflow: hidden;
     text-overflow: ellipsis;
   }
