@@ -29,10 +29,10 @@ import {
   removePlayer,
   chooseBotMove,
   activeSeatColors,
-} from './ludo-engine.js?v=20261221e';
-import { createBoardRenderer } from './ui-board.js?v=20261221e';
-import { createFree4TalkBridge, ROLE, DISPLAY_MODE } from './free4talk.js?v=20261221e';
-import { createSoundEngine } from './sound.js?v=20261221e';
+} from './ludo-engine.js?v=20261221f';
+import { createBoardRenderer } from './ui-board.js?v=20261221f';
+import { createFree4TalkBridge, ROLE, DISPLAY_MODE } from './free4talk.js?v=20261221f';
+import { createSoundEngine } from './sound.js?v=20261221f';
 
 const STORAGE_THEME = 'royal_ludo_theme';
 const STORAGE_MUTED = 'royal_ludo_muted';
@@ -42,6 +42,7 @@ const STORAGE_RULES = 'royal_ludo_rules_v3';
 const STORAGE_STATS = 'royal_ludo_stats';
 const STORAGE_HOST_SNAPSHOT = 'royal_ludo_host_snapshot';
 const STORAGE_ROLLED_ONCE = 'royal_ludo_rolled_once';
+const STORAGE_MOVED_ONCE = 'royal_ludo_moved_once';
 const HOST_SNAPSHOT_TTL_MS = 20 * 60 * 1000;
 
 // A disconnected player has this long to come back before their turns are skipped.
@@ -333,6 +334,13 @@ const app = {
   hasRolledOnce: (() => {
     try {
       return localStorage.getItem(STORAGE_ROLLED_ONCE) === '1';
+    } catch {
+      return false;
+    }
+  })(),
+  hasMovedOnce: (() => {
+    try {
+      return localStorage.getItem(STORAGE_MOVED_ONCE) === '1';
     } catch {
       return false;
     }
@@ -2183,6 +2191,10 @@ function handleMoveRequest(tokenIndex) {
   if (app.state.phase !== 'playing' || app.state.turnPhase !== 'move') return;
   if (board.isAnimating() || app.rollingAnim) return;
   if (!isLocalUsersTurn()) return;
+  if (!app.hasMovedOnce) {
+    app.hasMovedOnce = true;
+    writeStorage(STORAGE_MOVED_ONCE, '1');
+  }
 
   if (app.mode === 'f4t' && !isAuthority()) {
     const ownerId = findOwnerId();
@@ -3834,7 +3846,9 @@ function renderAll() {
     app.state.phase === 'playing' && app.state.turnPhase === 'move' && isLocalUsersTurn()
       ? getLegalMoves(app.state, app.state.currentColor, app.state.dice)
       : [];
-  board.render(app.state, legalMoves, isLocalUsersTurn());
+  board.render(app.state, legalMoves, isLocalUsersTurn(), {
+    showFirstMoveCoach: !app.hasMovedOnce && !app.rollingAnim,
+  });
   restoreKeyboardFocus(legalMoves.length > 0);
 
   if (app.state.phase !== 'playing' || app.state.rules?.matchFormat !== 'rush') {

@@ -20,7 +20,7 @@ import {
   getRollStakes,
   isHomeUnlocked,
   isTokenShielded,
-} from './ludo-engine.js?v=20261221e';
+} from './ludo-engine.js?v=20261221f';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -774,7 +774,7 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
     previewLayer.innerHTML = '';
   };
 
-  const renderLegalTargets = (state, legalMoves, canInteract) => {
+  const renderLegalTargets = (state, legalMoves, canInteract, showFirstMoveCoach = false) => {
     highlightLayer.innerHTML = '';
     previewLayer.innerHTML = '';
     overlay.innerHTML = '';
@@ -783,6 +783,7 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
     const color = state.currentColor;
     const pal = PIECE_PALETTE[color];
     const showIndexBadges = legalMoves.length > 1;
+    const coachSpots = [];
 
     // Group legal moves sharing the exact same cell so stacked hit buttons fan out cleanly.
     const legalByCell = new Map();
@@ -809,6 +810,9 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
       const isCrowded = (off.cellCount || 1) >= 2;
       const hitX = x;
       const hitY = y - (isCrowded ? 0.12 * off.scale : 0.18);
+      if (showFirstMoveCoach) {
+        coachSpots.push({ x, y: y - 0.12, r: isCrowded ? 0.54 : 0.72 });
+      }
 
       el('circle', {
         cx: x,
@@ -855,6 +859,57 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
         if (!animating) onTokenSelect(move.tokenIndex);
       });
       overlay.appendChild(btn);
+    }
+
+    if (showFirstMoveCoach && coachSpots.length > 0) {
+      const holes = coachSpots
+        .map(({ x, y, r }) => {
+          const leftX = (x - r).toFixed(3);
+          const rightX = (x + r).toFixed(3);
+          const cy = y.toFixed(3);
+          const rr = r.toFixed(3);
+          return `M${leftX},${cy} A${rr},${rr} 0 1,0 ${rightX},${cy} A${rr},${rr} 0 1,0 ${leftX},${cy} Z`;
+        })
+        .join(' ');
+      el('path', {
+        d: `M-0.1,-0.1 H15.1 V15.1 H-0.1 Z ${holes}`,
+        fill: 'rgba(10, 8, 9, 0.48)',
+        'fill-rule': 'evenodd',
+        class: 'coach-dim-overlay',
+        'pointer-events': 'none',
+      }, highlightLayer);
+      for (const s of coachSpots) {
+        el('circle', {
+          cx: s.x,
+          cy: s.y,
+          r: s.r,
+          fill: 'none',
+          stroke: 'rgba(255, 255, 255, 0.72)',
+          'stroke-width': 0.06,
+          class: 'coach-spot-ring',
+          'pointer-events': 'none',
+        }, highlightLayer);
+      }
+
+      const focus = coachSpots[0];
+      const onRightHalf = focus.x >= 7.5;
+      const onBottomHalf = focus.y >= 7.5;
+      const hand = document.createElement('img');
+      hand.src = './assets/tap-hand.png?v=20261220zu';
+      hand.alt = '';
+      hand.setAttribute('aria-hidden', 'true');
+      hand.className = `move-hand-cue${onRightHalf ? ' is-right' : ''}`;
+      hand.style.left = `${(Math.min(13.8, Math.max(1.2, focus.x + (onRightHalf ? -1.05 : 1.05))) / 15) * 100}%`;
+      hand.style.top = `${(Math.min(13.8, Math.max(1.2, focus.y - 0.15)) / 15) * 100}%`;
+      overlay.appendChild(hand);
+
+      const label = document.createElement('div');
+      label.className = 'move-coach-label';
+      label.setAttribute('aria-hidden', 'true');
+      label.textContent = 'Select your piece to move';
+      label.style.left = `${onRightHalf ? 29 : 71}%`;
+      label.style.top = `${onBottomHalf ? 66 : 34}%`;
+      overlay.appendChild(label);
     }
   };
 
@@ -1194,7 +1249,7 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
 
     renderLastMove(state);
     renderStakesAndShields(state, colorStacks);
-    renderLegalTargets(state, legalMoves, canInteract);
+    renderLegalTargets(state, legalMoves, canInteract, Boolean(renderOpts.showFirstMoveCoach));
     renderCornerHud(state, Boolean(renderOpts.canRoll));
   };
 
