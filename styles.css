@@ -3998,12 +3998,12 @@ body.is-minimized .app-shell {
    ===================================================================== */
 @keyframes yardTurnPulse {
   0%, 100% { opacity: 0.0; }
-  50% { opacity: 0.08; }
+  50% { opacity: 0.14; }
 }
 
 @keyframes yardTurnBorder {
-  0%, 100% { opacity: 0.2; }
-  50% { opacity: 0.5; }
+  0%, 100% { opacity: 0.25; }
+  50% { opacity: 0.72; }
 }
 
 @keyframes rollArrowLeft {
@@ -4026,11 +4026,24 @@ body.is-minimized .app-shell {
 }
 
 .yard-turn-signal {
-  animation: yardTurnPulse 2.6s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  opacity: 0;
 }
 
 .yard-turn-border {
-  animation: yardTurnBorder 2.6s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  opacity: 0.25;
+}
+
+.board-inner.is-time-low .yard-turn-signal {
+  animation: yardTurnPulse 0.95s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+
+.board-inner.is-time-low .yard-turn-border {
+  animation: yardTurnBorder 0.95s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+
+.corner-pod.is-active.is-time-low .pod-timer-sec {
+  border-color: #f59e0b;
+  color: #fef08a;
 }
 
 .pod-roll-arrow {

@@ -29,10 +29,10 @@ import {
   removePlayer,
   chooseBotMove,
   activeSeatColors,
-} from './ludo-engine.js?v=20261221i';
-import { createBoardRenderer } from './ui-board.js?v=20261221i';
-import { createFree4TalkBridge, ROLE, DISPLAY_MODE } from './free4talk.js?v=20261221i';
-import { createSoundEngine } from './sound.js?v=20261221i';
+} from './ludo-engine.js?v=20261221j';
+import { createBoardRenderer } from './ui-board.js?v=20261221j';
+import { createFree4TalkBridge, ROLE, DISPLAY_MODE } from './free4talk.js?v=20261221j';
+import { createSoundEngine } from './sound.js?v=20261221j';
 
 const STORAGE_THEME = 'royal_ludo_theme';
 const STORAGE_MUTED = 'royal_ludo_muted';
@@ -686,9 +686,11 @@ function renderTurnReminders() {
 function updateTurnTimerBar() {
   if (!app.turnDeadline || !app.turnDurationMs) {
     dom.turnTimer.hidden = true;
+    dom.boardMount?.classList?.remove('is-time-low');
     for (const ref of cornerPodRefs.values()) {
       ref.timerTrack.hidden = true;
       ref.timerTrack.classList.remove('is-warning', 'is-urgent');
+      ref.pod.classList.remove('is-time-low');
     }
     return;
   }
@@ -698,6 +700,7 @@ function updateTurnTimerBar() {
   const scaleStr = `scaleX(${(pct / 100).toFixed(4)})`;
   const isWarn = remainSec <= 6 && remainSec > 3;
   const isUrgent = remainSec <= 3;
+  const isLowTime = remainSec > 0 && remainSec <= 5;
 
   dom.turnTimer.hidden = false;
   dom.turnTimerVal.textContent = `${remainSec}s`;
@@ -705,9 +708,11 @@ function updateTurnTimerBar() {
   dom.turnTimer.classList.toggle('is-warning', isWarn);
   dom.turnTimer.classList.toggle('is-urgent', isUrgent);
   const activeColor = app.state.phase === 'playing' ? app.state.currentColor : null;
+  dom.boardMount?.classList?.toggle('is-time-low', Boolean(activeColor && isLowTime));
   for (const [color, ref] of cornerPodRefs.entries()) {
     const show = color === activeColor;
     ref.timerTrack.hidden = !show;
+    ref.pod.classList.toggle('is-time-low', show && isLowTime);
     if (show) {
       ref.timerFill.style.transform = scaleStr;
       ref.timerTrack.classList.toggle('is-warning', isWarn);
