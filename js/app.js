@@ -29,10 +29,10 @@ import {
   removePlayer,
   chooseBotMove,
   activeSeatColors,
-} from './ludo-engine.js?v=20261221j';
-import { createBoardRenderer } from './ui-board.js?v=20261221j';
-import { createFree4TalkBridge, ROLE, DISPLAY_MODE } from './free4talk.js?v=20261221j';
-import { createSoundEngine } from './sound.js?v=20261221j';
+} from './ludo-engine.js?v=20261221k';
+import { createBoardRenderer } from './ui-board.js?v=20261221k';
+import { createFree4TalkBridge, ROLE, DISPLAY_MODE } from './free4talk.js?v=20261221k';
+import { createSoundEngine } from './sound.js?v=20261221k';
 
 const STORAGE_THEME = 'royal_ludo_theme';
 const STORAGE_MUTED = 'royal_ludo_muted';
@@ -268,6 +268,8 @@ const dom = {
   formatNote: document.getElementById('format-note'),
   hostAwayPanel: document.getElementById('host-away-panel'),
   hostAwayNote: document.getElementById('host-away-note'),
+  btnCardPlayAgain: document.getElementById('btn-card-play-again'),
+  cardRematchStatus: document.getElementById('card-rematch-status'),
   btnShowResults: document.getElementById('btn-show-results'),
   rematchStatus: document.getElementById('rematch-status'),
   btnRematch: document.getElementById('btn-rematch'),
@@ -2962,6 +2964,12 @@ function renderTurnCard() {
   }
   dom.diceZone.hidden = isFinished;
   dom.btnShowResults.hidden = !isFinished;
+  if (!isFinished) {
+    if (dom.btnCardPlayAgain) dom.btnCardPlayAgain.hidden = true;
+    if (dom.cardRematchStatus) dom.cardRematchStatus.hidden = true;
+  } else {
+    renderRematch();
+  }
 
   let secondary = '';
   let status = ''; // Visible line under the die. The same facts reach screen readers through the button.
@@ -3756,6 +3764,17 @@ function renderRematch() {
   }
   dom.rematchStatus.textContent = text;
   dom.rematchStatus.hidden = !text;
+  if (dom.btnCardPlayAgain) {
+    const showCardBtn = isAuthority() || (isGuest && Boolean(mine));
+    dom.btnCardPlayAgain.hidden = !showCardBtn;
+    dom.btnCardPlayAgain.setAttribute('aria-pressed', String(amReady));
+    dom.btnCardPlayAgain.textContent = isAuthority() ? 'Play again' : amReady ? "I'm in" : 'Play again';
+    dom.btnCardPlayAgain.classList.toggle('is-active', isGuest && amReady);
+  }
+  if (dom.cardRematchStatus) {
+    dom.cardRematchStatus.textContent = text;
+    dom.cardRematchStatus.hidden = !text;
+  }
 }
 
 function renderMinimized() {
@@ -3946,6 +3965,13 @@ dom.btnResync.addEventListener('click', () => {
 
 dom.btnRetryConnect.addEventListener('click', () => window.location.reload());
 dom.btnShowResults.addEventListener('click', () => dom.victoryDialog.showModal());
+dom.btnCardPlayAgain?.addEventListener('click', () => {
+  if (isAuthority()) {
+    dom.btnPlayAgain.click();
+  } else {
+    dom.btnRematch.click();
+  }
+});
 dom.btnRulesTurn.addEventListener('click', () => dom.rulesDialog.close());
 dom.btnSettingsTurn.addEventListener('click', () => dom.settingsDialog.close());
 dom.btnRemoveNo.addEventListener('click', () => dom.removeDialog.close());
