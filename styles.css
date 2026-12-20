@@ -3883,7 +3883,7 @@ body.is-minimized .app-shell {
    --------------------------------------------------------------------- */
 @media (min-width: 720px) {
   .app-main.is-pods-layout .board-arena {
-    --board-side: min(calc(100dvh - 118px), calc(100vw - 296px), 640px);
+    --board-side: clamp(240px, min(calc(100dvh - 118px), calc(100vw - 296px)), 640px);
     display: grid;
     grid-template-columns: auto var(--board-side) auto;
     grid-template-rows: auto 1fr auto;
@@ -3940,7 +3940,7 @@ body.is-minimized .app-shell {
   }
 
   .app-main.is-pods-layout .board-arena {
-    --board-side: min(calc(100vw - 20px), calc(100dvh - 246px), 520px);
+    --board-side: clamp(240px, min(calc(100vw - 20px), calc(100dvh - 246px)), 520px);
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -3955,7 +3955,7 @@ body.is-minimized .app-shell {
   }
 
   .app-main.is-pods-layout .board-pods {
-    width: var(--board-side);
+    width: max(var(--board-side), min(280px, calc(100vw - 16px)));
     max-width: calc(100vw - 16px);
     gap: 8px;
     justify-content: space-between;
@@ -4046,6 +4046,111 @@ body.is-minimized .app-shell {
     height: 32px;
     min-width: 32px;
     min-height: 32px;
+  }
+}
+
+/* Short mobile / embedded iframe (< 500px tall, < 720px wide):
+   Switch to side-docked compact vertical pods so the board stays large and playable. */
+@media (max-width: 719px) and (max-height: 499px) {
+  .app-main.is-pods-layout {
+    gap: 4px;
+    padding: 2px 0;
+  }
+
+  .app-main.is-pods-layout .board-arena {
+    --board-side: clamp(190px, min(calc(100dvh - 108px), calc(100vw - 148px)), 340px);
+    display: grid;
+    grid-template-columns: auto var(--board-side) auto;
+    grid-template-rows: auto 1fr auto;
+    grid-template-areas:
+      'tl board tr'
+      'gap-l board gap-r'
+      'bl board br';
+    column-gap: 6px;
+    row-gap: 0;
+    align-items: stretch;
+    justify-content: center;
+    width: 100%;
+    height: var(--board-side);
+    flex: 0 0 auto;
+  }
+
+  .app-main.is-pods-layout .board-pods {
+    display: contents;
+  }
+
+  .app-main.is-pods-layout [data-slot='tl'] { grid-area: tl; align-self: start; justify-self: end; }
+  .app-main.is-pods-layout [data-slot='tr'] { grid-area: tr; align-self: start; justify-self: start; }
+  .app-main.is-pods-layout [data-slot='bl'] { grid-area: bl; align-self: end; justify-self: end; }
+  .app-main.is-pods-layout [data-slot='br'] { grid-area: br; align-self: end; justify-self: start; }
+
+  .app-main.is-pods-layout .board-fit {
+    grid-area: board;
+    width: var(--board-side);
+    height: var(--board-side);
+    flex: none;
+  }
+
+  .app-main.is-pods-layout .corner-pod {
+    padding: 4px 5px 7px;
+  }
+
+  .app-main.is-pods-layout .pod-top {
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .app-main.is-pods-layout .corner-pod--right .pod-top {
+    flex-direction: column;
+  }
+
+  .app-main.is-pods-layout .pod-avatar-wrap {
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+  }
+
+  .app-main.is-pods-layout .pod-avatar-slot,
+  .app-main.is-pods-layout .pod-avatar-fallback {
+    width: 28px;
+    height: 28px;
+    border-radius: 6px;
+  }
+
+  .app-main.is-pods-layout .pod-avatar-slot iframe {
+    width: 30px;
+    height: 30px;
+  }
+
+  .app-main.is-pods-layout .pod-die-slot,
+  .app-main.is-pods-layout .pod-die-slot .roll-btn {
+    width: 38px;
+    height: 38px;
+    border-radius: 9px;
+  }
+
+  .app-main.is-pods-layout .pod-die-slot .die-face {
+    --die-size: 32px;
+  }
+
+  .app-main.is-pods-layout .corner-pod--left .pod-roll-arrow {
+    right: auto;
+    left: -26px;
+    width: 22px;
+    height: 22px;
+    animation-name: rollArrowRight;
+  }
+
+  .app-main.is-pods-layout .corner-pod--right .pod-roll-arrow {
+    left: auto;
+    right: -26px;
+    width: 22px;
+    height: 22px;
+    animation-name: rollArrowLeft;
+  }
+
+  .app-main.is-pods-layout .turn-card {
+    padding: 3px 10px;
   }
 }
 

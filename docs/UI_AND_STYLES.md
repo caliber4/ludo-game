@@ -48,6 +48,15 @@ All `getElementById` refs in `js/app.js` are verified by test against `index.htm
   - `pointer: coarse` (`L2319`): 44px minimum targets.
 - Smallest text is 12px.
 
+### Mobile & Short-Iframe Invariants
+
+- **Never use unclamped `calc(100dvh - Npx)` for `--board-side`**: Free4Talk mobile iframes can be as short as `~280px–340px`, where `calc(100dvh - 246px)` collapses the board into a `~40px` thumbnail and squishes `.board-pods` with it. Always wrap `--board-side` in `clamp(minPx, ..., maxPx)` (`240px` floor on desktop and tall mobile; `190px` floor on short mobile iframes).
+- **Short mobile iframe layout (`max-width: 719px` and `max-height: 499px`)**: stack pods vertically on the left and right edges (`tl | board | tr` / `bl | board | br`) instead of above/below the board, so the board gets the full vertical height between header and bottom status pill.
+- **Keep `.board-pods` usable width**: on vertical stacks, use `width: max(var(--board-side), min(280px, calc(100vw - 16px)))` and `min-width: 0` on flex/grid children so pods never collapse or overflow horizontally.
+- **Mobile scroll safety**: on `lobby`, `finished`, and `connecting` phases below `520px` (or portrait `< 900px`), allow `.app-shell` to scroll (`height: auto; min-height: 100dvh; overflow-y: auto; -webkit-overflow-scrolling: touch; touch-action: pan-y;`), and keep `.lobby-setup-step` and `.app-dialog` touch-scrollable.
+- **Mobile animation timing (`js/dice-canvas.js`)**: never compute `now - performance.now()` on frame 1 of `requestAnimationFrame` — mobile WebView vsync timestamps can be earlier than `performance.now()`, producing negative `u` and `NaN` from `Math.pow(u, 0.85)`. Always initialize `start` inside the first `rAF` callback, clamp `elapsed >= 0`, cap DPR at `2`, and include a `setTimeout` completion fallback.
+- **Required visual checks**: whenever modifying layout CSS, verify screenshots in headless Chrome across desktop (`1080x590`), split-screen (`640x680`), tall mobile (`390x780`), and short mobile iframe (`390x300` rendered inside an `<iframe>` so desktop Chrome's minimum window width does not mask mobile bugs).
+
 ## 4. CSS Section Line Index (`styles.css`)
 
 | Section | Starts at |
