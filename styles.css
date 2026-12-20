@@ -3938,40 +3938,40 @@ body.is-minimized .app-shell {
    Turn Signals: pulsing active yard ("colour up down") + golden roll arrow
    ===================================================================== */
 @keyframes yardTurnPulse {
-  0%, 100% { opacity: 0.02; }
-  50% { opacity: 0.28; }
+  0%, 100% { opacity: 0.0; }
+  50% { opacity: 0.08; }
 }
 
 @keyframes yardTurnBorder {
-  0%, 100% { opacity: 0.22; }
-  50% { opacity: 0.92; }
+  0%, 100% { opacity: 0.2; }
+  50% { opacity: 0.5; }
 }
 
 @keyframes rollArrowLeft {
   0%, 100% { transform: translateY(-50%) translateX(0); }
-  50% { transform: translateY(-50%) translateX(6px); }
+  50% { transform: translateY(-50%) translateX(4px); }
 }
 
 @keyframes rollArrowRight {
   0%, 100% { transform: translateY(-50%) scaleX(-1) translateX(0); }
-  50% { transform: translateY(-50%) scaleX(-1) translateX(6px); }
+  50% { transform: translateY(-50%) scaleX(-1) translateX(4px); }
 }
 
 @keyframes activeDieGlow {
   0%, 100% {
-    box-shadow: 0 0 0 2px rgba(251, 191, 36, 0.35), 0 4px 12px rgba(0, 0, 0, 0.36);
+    box-shadow: 0 0 0 2px rgba(251, 191, 36, 0.28), 0 4px 12px rgba(0, 0, 0, 0.34);
   }
   50% {
-    box-shadow: 0 0 0 4px rgba(251, 191, 36, 0.85), 0 6px 18px rgba(251, 191, 36, 0.32);
+    box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.58), 0 5px 15px rgba(251, 191, 36, 0.22);
   }
 }
 
 .yard-turn-signal {
-  animation: yardTurnPulse 1.15s ease-in-out infinite;
+  animation: yardTurnPulse 2.6s cubic-bezier(0.45, 0, 0.55, 1) infinite;
 }
 
 .yard-turn-border {
-  animation: yardTurnBorder 1.15s ease-in-out infinite;
+  animation: yardTurnBorder 2.6s cubic-bezier(0.45, 0, 0.55, 1) infinite;
 }
 
 .pod-roll-arrow {
@@ -3998,12 +3998,12 @@ body.is-minimized .app-shell {
 /* On vertical stack (mobile/split): arrow sits cleanly outside the pod facing the die */
 .corner-pod--left .pod-roll-arrow {
   right: -32px;
-  animation: rollArrowLeft 0.72s ease-in-out infinite;
+  animation: rollArrowLeft 1.2s cubic-bezier(0.45, 0, 0.55, 1) infinite;
 }
 
 .corner-pod--right .pod-roll-arrow {
   left: -32px;
-  animation: rollArrowRight 0.72s ease-in-out infinite;
+  animation: rollArrowRight 1.2s cubic-bezier(0.45, 0, 0.55, 1) infinite;
 }
 
 /* On wide desktop side-docked pods: keep arrow pointing at the outer side so it never overlaps the board */
@@ -4011,18 +4011,18 @@ body.is-minimized .app-shell {
   .corner-pod--left .pod-roll-arrow {
     right: auto;
     left: -32px;
-    animation: rollArrowRight 0.72s ease-in-out infinite;
+    animation: rollArrowRight 1.2s cubic-bezier(0.45, 0, 0.55, 1) infinite;
   }
 
   .corner-pod--right .pod-roll-arrow {
     left: auto;
     right: -32px;
-    animation: rollArrowLeft 0.72s ease-in-out infinite;
+    animation: rollArrowLeft 1.2s cubic-bezier(0.45, 0, 0.55, 1) infinite;
   }
 }
 
 .corner-pod.is-ready-roll .pod-die-slot .roll-btn {
-  animation: activeDieGlow 1.15s ease-in-out infinite;
+  animation: activeDieGlow 2.2s cubic-bezier(0.45, 0, 0.55, 1) infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
