@@ -3113,13 +3113,18 @@ body.is-minimized .app-shell {
   gap: 8px;
   flex: 0 1 214px;
   min-width: 0;
-  padding: 6px 8px 8px;
+  padding: 6px 8px 9px;
   border-radius: 14px;
   background: var(--bg-panel);
   border: 2px solid var(--border-subtle);
   box-shadow: 0 3px 10px rgba(0, 0, 0, 0.22);
-  overflow: hidden;
+  overflow: visible;
+  z-index: 1;
   transition: border-color 180ms ease, box-shadow 180ms ease, opacity 180ms ease;
+}
+
+.corner-pod.is-active {
+  z-index: 4;
 }
 
 .corner-pod--right {
@@ -3334,6 +3339,7 @@ body.is-minimized .app-shell {
   min-height: 0;
   padding: 0;
   border-radius: 11px;
+  overflow: visible;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -3341,15 +3347,36 @@ body.is-minimized .app-shell {
 }
 
 .pod-die-slot .die-face {
-  width: 42px;
-  height: 42px;
+  --die-size: 42px;
+  width: var(--die-size);
+  height: var(--die-size);
   border-radius: 8px;
+  border-width: 2px;
 }
 
-.pod-die-slot .die-cube,
+.pod-die-slot .die-face.is-cube-active {
+  perspective: 320px;
+  -webkit-perspective: 320px;
+}
+
+.pod-die-slot .die-face svg {
+  width: calc(var(--die-size) - 10px);
+  height: calc(var(--die-size) - 10px);
+}
+
+.pod-die-slot .die-cube {
+  width: var(--die-size);
+  height: var(--die-size);
+}
+
 .pod-die-slot .die-cube-face {
-  width: 42px;
-  height: 42px;
+  border-radius: 8px;
+  border-width: 2px;
+}
+
+.pod-die-slot .die-cube-face svg {
+  width: calc(var(--die-size) - 10px);
+  height: calc(var(--die-size) - 10px);
 }
 
 .pod-die-slot .roll-hand-cue {
@@ -3365,6 +3392,7 @@ body.is-minimized .app-shell {
   right: 0;
   bottom: 0;
   height: 4px;
+  border-radius: 0 0 12px 12px;
   background: rgba(255, 255, 255, 0.12);
   overflow: hidden;
 }
@@ -3437,11 +3465,8 @@ body.is-minimized .app-shell {
     height: 42px;
   }
 
-  .pod-die-slot .die-face,
-  .pod-die-slot .die-cube,
-  .pod-die-slot .die-cube-face {
-    width: 36px;
-    height: 36px;
+  .pod-die-slot .die-face {
+    --die-size: 36px;
   }
 
   .app-main.is-pods-layout .turn-card {
