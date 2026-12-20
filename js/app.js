@@ -29,10 +29,10 @@ import {
   removePlayer,
   chooseBotMove,
   activeSeatColors,
-} from './ludo-engine.js?v=20261221d';
-import { createBoardRenderer } from './ui-board.js?v=20261221d';
-import { createFree4TalkBridge, ROLE, DISPLAY_MODE } from './free4talk.js?v=20261221d';
-import { createSoundEngine } from './sound.js?v=20261221d';
+} from './ludo-engine.js?v=20261221e';
+import { createBoardRenderer } from './ui-board.js?v=20261221e';
+import { createFree4TalkBridge, ROLE, DISPLAY_MODE } from './free4talk.js?v=20261221e';
+import { createSoundEngine } from './sound.js?v=20261221e';
 
 const STORAGE_THEME = 'royal_ludo_theme';
 const STORAGE_MUTED = 'royal_ludo_muted';
@@ -2026,6 +2026,9 @@ async function runDiceTumble(finalValue, outcomeType = 'rolled', quickFinish = f
 
   app.rollingAnim = true;
   dom.btnRoll.disabled = true;
+  for (const ref of cornerPodRefs.values()) {
+    ref.pod.classList.remove('is-ready-roll');
+  }
   dom.dieFace.classList.remove('is-six', 'is-miss', 'is-land', 'is-flip-a', 'is-flip-b', 'is-cube-active', 'is-waiting-roll');
   dom.dieFace.classList.add('is-rolling');
   if (!quickFinish) {
@@ -2908,6 +2911,9 @@ function renderTurnCard() {
   const canRoll =
     !isFinished && myTurn && app.state.turnPhase === 'roll' && !board.isAnimating() && !app.rollingAnim;
   dom.btnRoll.disabled = !canRoll;
+  for (const [podColor, ref] of cornerPodRefs.entries()) {
+    ref.pod.classList.toggle('is-ready-roll', canRoll && podColor === color);
+  }
   if (dom.rollHandCue) {
     dom.rollHandCue.hidden = !(canRoll && !app.hasRolledOnce);
   }
@@ -3170,6 +3176,15 @@ function renderCornerPods() {
       const dieSlot = document.createElement('div');
       dieSlot.className = 'pod-die-slot';
 
+      const rollArrow = document.createElement('span');
+      rollArrow.className = 'pod-roll-arrow';
+      rollArrow.setAttribute('aria-hidden', 'true');
+      rollArrow.innerHTML =
+        '<svg viewBox="0 0 28 28" aria-hidden="true">' +
+        '<polygon points="3,14 16,4 16,9.5 25,9.5 25,18.5 16,18.5 16,24" fill="#FBBF24" stroke="#23190B" stroke-width="2" stroke-linejoin="round"/>' +
+        '<polygon points="6.5,14 15,7.2 15,11 23,11 23,14" fill="#FEF08A" opacity="0.72"/>' +
+        '</svg>';
+
       topRow.appendChild(avatarWrap);
       topRow.appendChild(dieSlot);
 
@@ -3187,6 +3202,7 @@ function renderCornerPods() {
       timerTrack.appendChild(timerFill);
 
       pod.appendChild(topRow);
+      pod.appendChild(rollArrow);
       pod.appendChild(timerSec);
       pod.appendChild(progress);
       pod.appendChild(timerTrack);
@@ -3195,8 +3211,10 @@ function renderCornerPods() {
       cornerPodRefs.set(color, ref);
     }
 
+    const readyToRoll =
+      isCurrent && isMine && app.state.turnPhase === 'roll' && !board.isAnimating() && !app.rollingAnim;
     ref.pod.dataset.slot = slotKey;
-    ref.pod.className = `corner-pod corner-pod--${color} corner-pod--${isLeft ? 'left' : 'right'} corner-pod--${slotKey}${isCurrent ? ' is-active' : ''}${isMine ? ' is-mine' : ''}${isOffline ? ' is-away' : ''}`;
+    ref.pod.className = `corner-pod corner-pod--${color} corner-pod--${isLeft ? 'left' : 'right'} corner-pod--${slotKey}${isCurrent ? ' is-active' : ''}${isMine ? ' is-mine' : ''}${readyToRoll ? ' is-ready-roll' : ''}${isOffline ? ' is-away' : ''}`;
     if (!isCurrent) {
       ref.timerSec.textContent = '';
     }

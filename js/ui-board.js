@@ -20,7 +20,7 @@ import {
   getRollStakes,
   isHomeUnlocked,
   isTokenShielded,
-} from './ludo-engine.js?v=20261221d';
+} from './ludo-engine.js?v=20261221e';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -669,6 +669,40 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
 
   const renderLastMove = (state) => {
     lastMoveLayer.innerHTML = '';
+    if (state.phase === 'playing' && state.currentColor) {
+      const yardCenters = {
+        ruby: [3, 3],
+        emerald: [12, 3],
+        saffron: [12, 12],
+        sapphire: [3, 12],
+      };
+      const yc = yardCenters[state.currentColor];
+      if (yc) {
+        const [rcx, rcy] = rot(yc[0], yc[1]);
+        const yx = rcx < 7.5 ? 0 : 9;
+        const yy = rcy < 7.5 ? 0 : 9;
+        el('rect', {
+          x: yx,
+          y: yy,
+          width: 6,
+          height: 6,
+          class: 'yard-turn-signal',
+          fill: '#FFFFFF',
+          'pointer-events': 'none',
+        }, lastMoveLayer);
+        el('rect', {
+          x: yx + 0.08,
+          y: yy + 0.08,
+          width: 5.84,
+          height: 5.84,
+          fill: 'none',
+          stroke: '#FFFFFF',
+          'stroke-width': 0.16,
+          class: 'yard-turn-border',
+          'pointer-events': 'none',
+        }, lastMoveLayer);
+      }
+    }
     if (!state.lastMove) return;
     const { color, fromPos, toPos, tokenIndex } = state.lastMove;
     const pal = PIECE_PALETTE[color];

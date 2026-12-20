@@ -3929,3 +3929,116 @@ body.is-minimized .app-shell {
   background: rgba(239, 68, 68, 0.16);
   border-color: #ef4444;
 }
+
+/* =====================================================================
+   Turn Signals: pulsing active yard ("colour up down") + golden roll arrow
+   ===================================================================== */
+@keyframes yardTurnPulse {
+  0%, 100% { opacity: 0.02; }
+  50% { opacity: 0.28; }
+}
+
+@keyframes yardTurnBorder {
+  0%, 100% { opacity: 0.22; }
+  50% { opacity: 0.92; }
+}
+
+@keyframes rollArrowLeft {
+  0%, 100% { transform: translateY(-50%) translateX(0); }
+  50% { transform: translateY(-50%) translateX(6px); }
+}
+
+@keyframes rollArrowRight {
+  0%, 100% { transform: translateY(-50%) scaleX(-1) translateX(0); }
+  50% { transform: translateY(-50%) scaleX(-1) translateX(6px); }
+}
+
+@keyframes activeDieGlow {
+  0%, 100% {
+    box-shadow: 0 0 0 2px rgba(251, 191, 36, 0.35), 0 4px 12px rgba(0, 0, 0, 0.36);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(251, 191, 36, 0.85), 0 6px 18px rgba(251, 191, 36, 0.32);
+  }
+}
+
+.yard-turn-signal {
+  animation: yardTurnPulse 1.15s ease-in-out infinite;
+}
+
+.yard-turn-border {
+  animation: yardTurnBorder 1.15s ease-in-out infinite;
+}
+
+.pod-roll-arrow {
+  display: none;
+  position: absolute;
+  top: 50%;
+  width: 28px;
+  height: 28px;
+  z-index: 8;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.5));
+}
+
+.pod-roll-arrow svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.corner-pod.is-ready-roll .pod-roll-arrow {
+  display: block;
+}
+
+/* On vertical stack (mobile/split): arrow sits cleanly outside the pod facing the die */
+.corner-pod--left .pod-roll-arrow {
+  right: -32px;
+  animation: rollArrowLeft 0.72s ease-in-out infinite;
+}
+
+.corner-pod--right .pod-roll-arrow {
+  left: -32px;
+  animation: rollArrowRight 0.72s ease-in-out infinite;
+}
+
+/* On wide desktop side-docked pods: keep arrow pointing at the outer side so it never overlaps the board */
+@media (min-width: 720px) {
+  .corner-pod--left .pod-roll-arrow {
+    right: auto;
+    left: -32px;
+    animation: rollArrowRight 0.72s ease-in-out infinite;
+  }
+
+  .corner-pod--right .pod-roll-arrow {
+    left: auto;
+    right: -32px;
+    animation: rollArrowLeft 0.72s ease-in-out infinite;
+  }
+}
+
+.corner-pod.is-ready-roll .pod-die-slot .roll-btn {
+  animation: activeDieGlow 1.15s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .yard-turn-signal {
+    animation: none;
+    opacity: 0.16;
+  }
+
+  .yard-turn-border {
+    animation: none;
+    opacity: 0.65;
+  }
+
+  .corner-pod--left .pod-roll-arrow,
+  .corner-pod--right .pod-roll-arrow {
+    animation: none;
+  }
+
+  .corner-pod.is-ready-roll .pod-die-slot .roll-btn {
+    animation: none;
+    box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.72), 0 4px 12px rgba(0, 0, 0, 0.36);
+  }
+}
