@@ -1,0 +1,64 @@
+# UI_AND_STYLES.md — `index.html`, `styles.css` & `js/ui-board.js`
+
+## 1. SVG Board Renderer (`js/ui-board.js`, 1298 lines)
+
+- `createBoardRenderer(container, onTokenSelect, callbacks = {})` (`L159`) returns `{ render, animateMove, cancelAnimation, setRotation, getRotation, showCallout, clearCallout, showReaction, fireVictoryConfetti, isAnimating }`.
+- `PIECE_PALETTE` (`L27-56`): `ruby` `#EE1D17`, `emerald` `#009B3F`, `saffron` `#F8DA16`, `sapphire` `#1EA7F2` (with `pinLight`, `deep`, `ring`, `mark`).
+- **Stage DOM hierarchy**:
+  - `.board-stage` -> `<svg viewBox="0 0 15 15" class="ludo-svg">` + `.board-overlay` (legal `.token-hit-btn` buttons) + `.board-confetti-layer` + `.board-callout-layer` + `.board-reaction-layer` + `.board-corner-layer` (`.board-corner-pill`).
+  - SVG `<g>` layers in draw order: `#board-static` (wraps `#board-static-rot` rotated by `rotation * 90` around `7.5, 7.5`), `#board-last-move`, `#board-stakes`, `#board-fx-back`, `#board-preview`, `#board-highlights`, `#board-tokens`, `#board-fx-front`.
+- **Rotation (`rot(x, y)`)**: Quarter turns `0..3` rotate `#board-static-rot` via SVG transform and transform dynamic coords in JS (`0:[x,y]`, `1:[15-y,x]`, `2:[15-x,15-y]`, `3:[y,15-x]`).
+- **Stacking & Visual Overlays**:
+  - `computeCellStacks`: fans 2/3/4+ tokens sharing a track/home cell; emits `colorStacks` (`>=2` same-color tokens) rendered as `xN` badges.
+  - `#board-stakes` renders in order: `xN` stack badges -> `SH` Pair Shield rectangles -> purple `?` Mystery tile rings -> sky-blue temp shield halos -> amber `BNTY` leader ring -> (roll phase only) yellow `prey-ring` warnings & red `hunter-ring` capture reticles with die badges (`1/6`).
+  - `#board-tokens` renders 16 glossy teardrop pins sorted by `y` for depth overlap; unused format tokens (`i >= limit`) use `display: none`; empty seats dim (`0.68` lobby, `0.12` playing).
+  - `renderCornerHud(state)`: seat name pills at the board corners based on rotated yard centers. The only Roll button is in the turn card.
+- **Animations**:
+  - `animateMove` hops step-by-step via `animateArc` (`72ms` normal, `118ms` high-payoff crescendo; yard entry `240ms`) + `squashBounce` (`110ms`) + `spawnRipple`. Captures trigger `spawnBurst('capture')`, `.board-frame.is-shaking` (`triggerShake`), `70ms` hitstop, and `260ms` victim return arcs.
+  - `showCallout` (980ms), `showReaction` (1600ms, anchored to rotated yard corner `is-tl|tr|bl|br`), `fireVictoryConfetti` (40 spans, 2900ms).
+  - `isReducedMotion()` skips particle bursts, ripples, shake, confetti, and step hops.
+
+## 2. `index.html` Key IDs (`448` lines)
+
+All `getElementById` refs in `js/app.js` are verified by test against `index.html`:
+
+- **Header**: `#match-mode-badge`, `#conn-status`, `#btn-sound`, `#btn-rules`, `#btn-settings`, `#btn-lobby`.
+- **Notice & minimized**: `#notice-banner`, `#minimized-view` (`#min-emblem`, `#min-title`, `#min-sub`, `#min-die`).
+- **Board & connection states**: `#board-mount`, `#table-rail`, `#loading-panel` (`#connect-title`, `#connect-note`, `#btn-retry-connect`, `#btn-open-f4t`), `#host-away-panel` (`#host-away-note`).
+- **Turn card**: `#turn-panel`, `#turn-emblem`, `#turn-player`, `#rush-clock`, `#turn-timer` (`#turn-timer-label`, `#turn-timer-val`, `#turn-timer-fill`), `#dice-zone` (`#btn-roll`, `#die-face`, `#roll-primary`, `#roll-secondary`), `#turn-status` (visible line under the die: what to do next), `#btn-show-results`, `#turn-hint`, `#reactions-row` (online only).
+- **Lobby**: `#btn-seat-room`, `#lobby-note`, `#player-count-row`, `#format-preset-row`, `#format-note`, `#lobby-seats`, `#rules-accordion` ("More rules": `#opt-turn-timer`, `#opt-triple-six`, `#opt-capture-to-home`, `#opt-first-winner`, `#opt-team-mode`, `#opt-seats-locked`, `#opt-enable-bots`), `#lobby-error`, `#btn-start`.
+- **Players**: `#players-panel` (`#player-list`). Away seats show `Away` and, for the host, `Remove`.
+- **Dialogs**: `#victory-dialog` (`#standings-list`, `#rematch-status`, `#btn-play-again`, `#btn-rematch`), `#rules-dialog` (`#rules-turn`, `#btn-rules-turn`), `#settings-dialog` (`#settings-turn`, `#btn-settings-turn`, theme, board direction, sound, `#settings-history`, `#settings-room`, `#btn-resync`, `#settings-stats`), `#confirm-lobby-dialog`, `#remove-dialog`, `#leave-dialog`, `#live-announcer`.
+
+## 3. `styles.css` Tokens, Themes & Breakpoints (`2374` lines)
+
+- **Tokens**:
+  - Surfaces: `--bg-table`, `--bg-panel`, `--bg-sunken`, `--border-subtle`, `--border-strong`, `--board-frame`, `--board-frame-edge`, `--board-frame-bevel`.
+  - Inks & chrome: `--ink-primary`, `--ink-secondary`, `--ink-muted`, `--accent-solid` (`#0a6bb5` light / `#38b0f2` dark), `--accent-hover`, `--accent-ink`, `--focus-ring`.
+  - Seat colors (`ruby`, `emerald`, `saffron`, `sapphire`): `--<c>-solid`, `--<c>-deep`, `--<c>-tint`, `--<c>-text`, `--<c>-on-solid`.
+  - Fonts (zero external requests): `--font-display` (`Iowan Old Style`/`Palatino`/serif), `--font-ui` (`Avenir Next`/`Segoe UI`/sans).
+- **Dark-mode iframe pitfall**: Cross-origin Free4Talk name/avatar iframes set `color-scheme: light; background: transparent;` on `.player-avatar-slot iframe` and `.player-name-slot iframe` so browsers don't paint an opaque white backdrop over dark mode; `applyTheme` calls `iframeCache.clear()` to re-request name iframes with updated text color.
+- **2x2 Corner Seat Grid POV Sync**: `.seats-setup-list[data-pov-rot='0..3']` reorders `.seat-setup-row--<color>` with CSS `order: 1..4` so the active user's corner card always mirrors bottom-left (`order: 3`).
+- **Layout & breakpoints** (during a match nothing scrolls; the board takes the height the controls leave, via `container-type: size` on `.board-fit`):
+  - Default: board beside the rail.
+  - `max-width: 899px` (`L2118`): narrower rail; board hidden in the lobby.
+  - Portrait phone or `max-width: 519px` (`L2136`): board, turn card, then one row of player cards.
+  - `max-width: 639px` or `max-height: 520px` (`L2179`): icon-only header, compact turn card and player cards.
+  - Short and wide (`L2307`): two player cards per row.
+  - `pointer: coarse` (`L2319`): 44px minimum targets.
+- Smallest text is 12px.
+
+## 4. CSS Section Line Index (`styles.css`)
+
+| Section | Starts at |
+|---|---|
+| Tokens and dark theme | `6` |
+| App shell, header, notices | `195` |
+| Board and rail | `434` |
+| Turn card, callouts, timer | `672` |
+| Buttons | `1105` |
+| Lobby seats and rules | `1349` |
+| Player list, move history | `1697` |
+| Minimized view, dialogs | `1881` |
+| Board corner pills, Rush clock, dialog countdown | `2076` |
+| Media queries | `2228` |

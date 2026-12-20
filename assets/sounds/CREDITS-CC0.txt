@@ -1,0 +1,66 @@
+CC0 1.0 Universal (Public Domain) Sound Effects
+Source: Kenney (https://kenney.nl), cogitollc, and Aeva via OpenGameArt.org
+Packs:
+- Casino Audio (54 Casino Sound Effects: cards, dice, chips) by Kenney
+  https://opengameart.org/content/54-casino-sound-effects-cards-dice-chips
+- Music Jingles (85 Short Music Jingles) by Kenney
+  https://opengameart.org/content/85-short-music-jingles
+- Pop sounds (pop1.ogg) by cogitollc
+  https://opengameart.org/content/pop-sounds
+- BOING! (boing.ogg) by Aeva
+  https://opengameart.org/content/boing
+
+All bundled clips were converted to compact mono MP3 for cross-browser compatibility.
+
+Pop sounds mapping (CC0 1.0 Public Domain):
+- chip-lay-1.mp3  <- pop1.ogg (Piece Step)
+
+BOING! mapping (CC0 1.0 Public Domain):
+- chips-collide.mp3 <- boing.ogg (Capture)
+
+Kenney Casino Audio / Music Jingles updated selections (CC0 1.0):
+- dice-shake-1.mp3 / dice-shake-2.mp3 <- retained existing dice shake clips
+- dice-throw-1.mp3 <- die-throw-4.ogg (Dice Land)
+- six-chime.mp3    <- retained existing Rolled a 6 chime
+- safe-chime.mp3   <- jingles_PIZZA16.ogg (Safe Star)
+- home-chime.mp3   <- jingles_SAX02.ogg (Home Goal)
+- victory.mp3      <- "Electronic Victory Sound" by yokomatsuko (Freesound #856038, CC0 1.0)
+  https://freesound.org/people/yokomatsuko/sounds/856038/
+- forfeit.mp3      <- jingles_SAX01.ogg (Triple-6 Forfeit)
+- turn-alert.mp3   <- jingles_PIZZA04.ogg (Turn Alert)
+
+Original Casino Audio License.txt:
+Casino Audio (1.1)
+
+	by  Kenney Vleugels (Kenney.nl)
+
+			------------------------------
+
+	License (Creative Commons Zero, CC0)
+	http://creativecommons.org/publicdomain/zero/1.0/
+
+	You may use these assets in personal and commercial projects.
+	Credit (Kenney or www.kenney.nl) would be nice but is not mandatory.
+
+			------------------------------
+
+	Donate:   http://support.kenney.nl
+	Request:  http://request.kenney.nl
+
+	Follow on Twitter for updates:
+	@KenneyNL
+
+Original Music Jingles license.txt:
+###############################################################################
+
+	Short jingles by Kenney Vleugels (www.kenney.nl)
+
+			------------------------------
+
+			        License (CC0)
+	       http://creativecommons.org/publicdomain/zero/1.0/
+
+	You may use these graphics in personal and commercial projects.
+	Credit (Kenney or www.kenney.nl) would be nice but is not mandatory.
+
+###############################################################################

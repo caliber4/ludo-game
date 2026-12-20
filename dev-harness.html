@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Ludo Game Free4Talk Dev Harness</title>
+    <link rel="icon" type="image/png" href="./icon.png" />
+    <style>
+      :root {
+        color-scheme: light;
+        --bg: #efe8da;
+        --panel: #fbf8f2;
+        --border: #b8aa94;
+        --ink: #221912;
+        --muted: #5c4a3b;
+        --accent: #7e4e14;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        padding: 14px;
+        font-family: 'Avenir Next', 'Segoe UI', system-ui, sans-serif;
+        background: var(--bg);
+        color: var(--ink);
+      }
+      header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 10px;
+        margin-bottom: 12px;
+        padding-bottom: 10px;
+        border-bottom: 1px solid var(--border);
+      }
+      h1 { margin: 0; font-size: 1.2rem; }
+      p { margin: 2px 0 0; font-size: 0.85rem; color: var(--muted); }
+      .toolbar { display: flex; flex-wrap: wrap; gap: 8px; }
+      button {
+        min-height: 40px;
+        padding: 0 12px;
+        border-radius: 8px;
+        border: 1px solid var(--accent);
+        background: var(--panel);
+        color: var(--ink);
+        font-weight: 600;
+        cursor: pointer;
+      }
+      button:hover { background: #e5dccb; }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+        gap: 14px;
+      }
+      .pane {
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+      }
+      .pane-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 8px 12px;
+        border-bottom: 1px solid var(--border);
+        font-size: 0.85rem;
+        font-weight: 700;
+      }
+      iframe {
+        width: 100%;
+        height: 680px;
+        border: none;
+        display: block;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div>
+        <h1>Free4Talk Local Multi-Client Test Harness</h1>
+        <p>Simulates Free4Talk postMessage handshake (ME, PARTICIPANT_LIST, DISPLAY_MODE, READY, MESSAGE) between Owner and Guest.</p>
+      </div>
+      <div class="toolbar">
+        <button type="button" id="toggle-guest-min">Toggle Guest Minimized</button>
+        <button type="button" id="toggle-owner-leave">Simulate Host Close/Reopen</button>
+      </div>
+    </header>
+
+    <main class="grid">
+      <section class="pane" id="owner-pane">
+        <div class="pane-head">
+          <span>Client A: Host (OWNER)</span>
+          <span id="owner-status">Waiting for READY</span>
+        </div>
+        <iframe id="frame-owner" title="Owner Ludo client" src="./index.html?f4t-dev=1"></iframe>
+      </section>
+
+      <section class="pane" id="guest-pane">
+        <div class="pane-head">
+          <span>Client B: Joiner (GUEST)</span>
+          <span id="guest-status">Waiting for READY</span>
+        </div>
+        <iframe id="frame-guest" title="Guest Ludo client" src="./index.html?f4t-dev=1"></iframe>
+      </section>
+    </main>
+
+    <script>
+      const clients = new Map(); // id -> { id, role, frame, ready, displayMode }
+      let ownerClosed = false;
+      let guestMinimized = false;
+
+      const frameOwner = document.getElementById('frame-owner');
+      const frameGuest = document.getElementById('frame-guest');
+      const ownerStatus = document.getElementById('owner-status');
+      const guestStatus = document.getElementById('guest-status');
+
+      clients.set('host-001', {
+        id: 'host-001',
+        role: 'OWNER',
+        frame: frameOwner,
+        statusEl: ownerStatus,
+        ready: false,
+        displayMode: 'NORMAL',
+      });
+      clients.set('guest-002', {
+        id: 'guest-002',
+        role: 'GUEST',
+        frame: frameGuest,
+        statusEl: guestStatus,
+        ready: false,
+        displayMode: 'NORMAL',
+      });
+
+      function activeList() {
+        return [...clients.values()]
+          .filter((c) => c.ready && !(ownerClosed && c.role === 'OWNER'))
+          .map((c) => ({ id: c.id, role: c.role }));
+      }
+
+      function sendTo(client, payload) {
+        client.frame.contentWindow?.postMessage(payload, window.location.origin);
+      }
+
+      function broadcastParticipants() {
+        const list = activeList();
+        for (const c of clients.values()) {
+          if (c.ready) {
+            sendTo(c, { cmd: 'PARTICIPANT_LIST', data: list });
+          }
+        }
+      }
+
+      window.addEventListener('message', (event) => {
+        if (event.origin !== window.location.origin) return;
+        const sender = [...clients.values()].find((c) => c.frame.contentWindow === event.source);
+        if (!sender) return;
+        const msg = event.data;
+        if (!msg || typeof msg !== 'object') return;
+
+        if (msg.cmd === 'READY' && !sender.ready) {
+          sender.ready = true;
+          sender.statusEl.textContent = 'Connected';
+          sendTo(sender, { cmd: 'ME', data: { id: sender.id, role: sender.role } });
+          broadcastParticipants();
+          sendTo(sender, { cmd: 'DISPLAY_MODE', data: sender.displayMode });
+          sendTo(sender, { cmd: 'READY' });
+          return;
+        }
+
+        if (msg.cmd === 'MESSAGE' && typeof msg.to === 'string') {
+          const targets = msg.to.split('|').filter(Boolean);
+          for (const targetId of targets) {
+            const target = clients.get(targetId);
+            if (!target || !target.ready || target.id === sender.id) continue;
+            if (ownerClosed && target.role === 'OWNER') continue;
+            sendTo(target, {
+              cmd: 'MESSAGE',
+              from: sender.id,
+              protocol: msg.protocol || 'TCP',
+              data: msg.data,
+            });
+          }
+        }
+      });
+
+      document.getElementById('toggle-guest-min').addEventListener('click', () => {
+        guestMinimized = !guestMinimized;
+        const guest = clients.get('guest-002');
+        guest.displayMode = guestMinimized ? 'MINIMIZED' : 'NORMAL';
+        sendTo(guest, { cmd: 'DISPLAY_MODE', data: guest.displayMode });
+      });
+
+      document.getElementById('toggle-owner-leave').addEventListener('click', (e) => {
+        ownerClosed = !ownerClosed;
+        ownerStatus.textContent = ownerClosed ? 'Simulated Closed' : 'Connected';
+        e.target.textContent = ownerClosed ? 'Reopen Host' : 'Simulate Host Close/Reopen';
+        broadcastParticipants();
+      });
+    </script>
+  </body>
+</html>

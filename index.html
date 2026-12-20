@@ -1,0 +1,526 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+    <title>Ludo Pro for Free4Talk</title>
+    <link rel="icon" type="image/png" href="./icon.png?v=20261220zs" />
+    <link rel="stylesheet" href="./styles.css?v=20261220zs" />
+  </head>
+  <body>
+    <a class="skip-link" href="#board-heading">Skip to board</a>
+
+    <div class="app-shell">
+      <header class="app-header">
+        <div class="brand-group">
+          <img
+            src="./icon.png"
+            alt=""
+            width="28"
+            height="28"
+            class="brand-icon"
+            fetchpriority="high"
+          />
+          <div class="brand-text">
+            <div class="brand-title-row">
+              <h1 class="app-title">Ludo Pro</h1>
+              <span class="mode-badge" id="match-mode-badge" hidden></span>
+            </div>
+            <p class="conn-status" id="conn-status" aria-live="polite">Connecting…</p>
+          </div>
+        </div>
+
+        <nav class="header-actions" aria-label="Game controls">
+          <button type="button" class="tool-btn" id="btn-sound" aria-pressed="false" aria-label="Mute sound">
+            <span class="btn-icon" aria-hidden="true" id="sound-icon"></span>
+            <span class="tool-label" id="sound-label">Sound</span>
+          </button>
+
+          <button
+            type="button"
+            class="tool-btn"
+            id="btn-rules"
+            aria-label="Rules"
+            aria-haspopup="dialog"
+            aria-controls="rules-dialog"
+          >
+            <span class="btn-icon" aria-hidden="true" id="rules-icon"></span>
+            <span class="tool-label">Rules</span>
+          </button>
+
+          <button
+            type="button"
+            class="tool-btn"
+            id="btn-settings"
+            aria-label="Settings"
+            aria-haspopup="dialog"
+            aria-controls="settings-dialog"
+          >
+            <span class="btn-icon" aria-hidden="true" id="settings-icon"></span>
+            <span class="tool-label">Settings</span>
+          </button>
+
+          <button
+            type="button"
+            class="tool-btn"
+            id="btn-lobby"
+            aria-label="Lobby: end this match"
+            hidden
+          >
+            <span class="btn-icon" aria-hidden="true" id="lobby-icon"></span>
+            <span class="tool-label">Lobby</span>
+          </button>
+        </nav>
+      </header>
+
+      <div class="notice-banner" id="notice-banner" role="status" aria-live="polite" hidden>
+        <span class="notice-dot" aria-hidden="true"></span>
+        <p class="notice-text" id="notice-text"></p>
+        <div class="notice-actions">
+          <button type="button" class="notice-action" id="notice-action" hidden></button>
+          <button type="button" class="notice-dismiss" id="notice-dismiss" aria-label="Dismiss notice" hidden>&times;</button>
+        </div>
+      </div>
+
+      <!-- Compact view shown when Free4Talk sends DISPLAY_MODE: MINIMIZED -->
+      <section class="minimized-view" id="minimized-view" aria-label="Minimized match status" hidden>
+        <div class="min-row">
+          <span class="seat-emblem" id="min-emblem" aria-hidden="true"></span>
+          <div class="min-info">
+            <p class="min-title" id="min-title">Ludo Pro</p>
+            <p class="min-sub" id="min-sub">Sound is off while minimized</p>
+          </div>
+          <div class="min-die" id="min-die" aria-label="Current die value"></div>
+        </div>
+      </section>
+
+      <main class="app-main" id="app-main">
+        <section class="board-arena" aria-labelledby="board-heading">
+          <h2 id="board-heading" class="sr-only">Game board</h2>
+          <div class="board-fit">
+            <div class="board-frame">
+              <div class="board-inner" id="board-mount"></div>
+            </div>
+          </div>
+        </section>
+
+        <aside class="table-rail" id="table-rail" aria-label="Turn controls and players">
+          <!-- Loading state while checking Free4Talk handshake -->
+          <section class="rail-card" id="loading-panel">
+            <h2 class="panel-heading" id="connect-title">Connecting to the room</h2>
+            <p class="panel-note" id="connect-note" role="status">This usually takes a couple of seconds.</p>
+            <button type="button" class="primary-btn" id="btn-retry-connect" hidden>Try again</button>
+            <a class="primary-btn" id="btn-open-f4t" href="https://www.free4talk.com/" target="_blank" rel="noopener" hidden>Open Free4Talk</a>
+          </section>
+
+          <!-- Guests see this in place of the controls while the host is gone -->
+          <section class="rail-card" id="host-away-panel" hidden>
+            <h2 class="panel-heading">Waiting for the host</h2>
+            <p class="panel-note" id="host-away-note"></p>
+          </section>
+
+          <section class="rail-card turn-card" id="turn-panel" hidden>
+            <div class="turn-header">
+              <span class="seat-emblem" id="turn-emblem" aria-hidden="true"></span>
+              <span class="turn-avatar-slot" id="turn-avatar" hidden></span>
+              <h2 class="turn-player" id="turn-player">Red</h2>
+              <span class="turn-badge" id="turn-badge" hidden>Your turn</span>
+              <div class="rush-clock" id="rush-clock" hidden>
+                <span class="rush-clock-label">Match</span>
+                <span class="rush-clock-val" id="rush-clock-val">05:00</span>
+              </div>
+            </div>
+
+            <div class="dice-zone" id="dice-zone">
+              <button type="button" class="roll-btn" id="btn-roll">
+                <span class="die-face" id="die-face" aria-hidden="true"></span>
+                <img class="roll-hand-cue" id="roll-hand-cue" src="./assets/tap-hand.png?v=20261220zs" alt="" aria-hidden="true" hidden />
+                <span class="roll-copy sr-only">
+                  <span class="roll-primary" id="roll-primary">Roll</span>
+                  <span class="roll-secondary" id="roll-secondary"></span>
+                </span>
+              </button>
+            </div>
+
+            <p class="turn-status" id="turn-status" aria-hidden="true"></p>
+
+            <div class="turn-timer" id="turn-timer" hidden>
+              <div class="turn-timer-head">
+                <span id="turn-timer-label">Time left</span>
+                <span class="turn-timer-val" id="turn-timer-val">20s</span>
+              </div>
+              <div class="turn-timer-track" aria-hidden="true">
+                <div class="turn-timer-fill" id="turn-timer-fill"></div>
+              </div>
+            </div>
+
+            <button type="button" class="primary-btn" id="btn-show-results" hidden>Show results</button>
+
+            <p class="turn-hint sr-only" id="turn-hint"></p>
+
+            <div class="reactions-row" id="reactions-row" role="group" aria-label="Quick reactions">
+              <button type="button" class="react-btn" data-react="nice" aria-label="Flex" title="Flex"></button>
+              <button type="button" class="react-btn" data-react="oops" aria-label="Oops" title="Oops"></button>
+              <button type="button" class="react-btn" data-react="revenge" aria-label="Payback" title="Payback"></button>
+              <button type="button" class="react-btn" data-react="clutch" aria-label="Clutch 6" title="Clutch 6"></button>
+              <button type="button" class="react-btn" data-react="hurry" aria-label="Hurry up" title="Hurry up"></button>
+              <button type="button" class="react-btn" data-react="gg" aria-label="GG" title="GG"></button>
+            </div>
+          </section>
+
+          <!-- Lobby setup card -->
+          <section class="rail-card lobby-card" id="lobby-panel" hidden>
+            <div class="lobby-setup-step">
+              <div class="lobby-top">
+                <div class="lobby-head-row">
+                  <h2 class="panel-heading">New match</h2>
+                  <button type="button" class="chip-action-btn" id="btn-seat-room" hidden>
+                    Give seats
+                  </button>
+                </div>
+                <p class="panel-note" id="lobby-note" hidden></p>
+              </div>
+
+              <div class="setup-group" id="waiting-room-group" hidden>
+                <span class="setup-group-label">Tap to seat</span>
+                <div class="waiting-room-list" id="waiting-room-list" role="group" aria-label="Unseated players in the room"></div>
+              </div>
+
+              <div class="setup-group" id="player-count-group" hidden>
+                <span class="setup-group-label">Players</span>
+                <div class="preset-row segmented-row" id="player-count-row" role="group" aria-label="Number of players">
+                  <button type="button" class="preset-btn" data-players="2" aria-pressed="true">2</button>
+                  <button type="button" class="preset-btn" data-players="3" aria-pressed="false">3</button>
+                  <button type="button" class="preset-btn" data-players="4" aria-pressed="false">4</button>
+                </div>
+              </div>
+
+              <div class="setup-group" id="format-presets-group">
+                <span class="setup-group-label">Game</span>
+                <div class="preset-row preset-row--four segmented-row" id="format-preset-row" role="group" aria-label="Match format">
+                  <button type="button" class="preset-btn" data-format="classic" aria-pressed="true">Classic</button>
+                  <button type="button" class="preset-btn" data-format="open" aria-pressed="false">Fast start</button>
+                  <button type="button" class="preset-btn" data-format="sprint" aria-pressed="false">Sprint</button>
+                  <button type="button" class="preset-btn" data-format="rush" aria-pressed="false">5 minutes</button>
+                </div>
+                <p class="panel-note" id="format-note"></p>
+              </div>
+
+              <div class="setup-group">
+                <span class="setup-group-label">Seats</span>
+                <div class="seats-setup-list" id="lobby-seats"></div>
+              </div>
+
+              <details class="rules-accordion" id="rules-accordion">
+                <summary class="rules-accordion-summary">
+                  <span>More rules</span>
+                  <span class="rules-summary-pill" id="rules-summary-pill">20s turns</span>
+                </summary>
+                <fieldset class="rules-fieldset" id="rules-fieldset">
+                  <legend class="sr-only">More rules</legend>
+                  <label class="toggle-row" for="opt-triple-six">
+                    <input type="checkbox" id="opt-triple-six" checked />
+                    <span>Three 6s in a row lose the turn</span>
+                  </label>
+                  <label class="toggle-row" for="opt-capture-to-home">
+                    <input type="checkbox" id="opt-capture-to-home" />
+                    <span>Capture a piece before going home</span>
+                  </label>
+                  <label class="toggle-row" for="opt-first-winner">
+                    <input type="checkbox" id="opt-first-winner" />
+                    <span>End the match at first place</span>
+                  </label>
+                  <label class="toggle-row" for="opt-team-mode">
+                    <input type="checkbox" id="opt-team-mode" />
+                    <span>Teams: Red and Yellow against Green and Blue</span>
+                  </label>
+                  <label class="toggle-row" for="opt-seats-locked">
+                    <input type="checkbox" id="opt-seats-locked" />
+                    <span>Lock seats</span>
+                  </label>
+                  <label class="toggle-row" for="opt-enable-bots" id="row-enable-bots" hidden>
+                    <input type="checkbox" id="opt-enable-bots" />
+                    <span>Allow bots</span>
+                  </label>
+                </fieldset>
+              </details>
+
+              <p class="form-error" id="lobby-error" role="alert" hidden></p>
+
+              <div class="lobby-footer">
+                <button type="button" class="primary-btn start-cta-btn" id="btn-join-match" hidden>
+                  Join match
+                </button>
+                <button type="button" class="primary-btn start-cta-btn" id="btn-start">
+                  Start match
+                </button>
+                <button type="button" class="secondary-btn lobby-bot-btn" id="btn-quick-bot" hidden>
+                  Play with bot
+                </button>
+              </div>
+            </div>
+          </section>
+
+          <!-- Live 4-seat scoreboard during play & finished state -->
+          <section class="players-panel" id="players-panel" hidden>
+            <h2 class="sr-only">Players</h2>
+            <ul class="player-list" id="player-list"></ul>
+          </section>
+
+        </aside>
+      </main>
+
+    </div>
+
+    <!-- Victory / Standings Dialog -->
+    <dialog class="app-dialog" id="victory-dialog" aria-labelledby="victory-title">
+      <div class="dialog-body">
+        <div class="victory-spotlight" id="victory-spotlight" hidden></div>
+        <h2 class="dialog-title" id="victory-title">Match complete</h2>
+        <p class="dialog-sub" id="victory-sub"></p>
+        <ol class="standings-list" id="standings-list"></ol>
+        <p class="dialog-sub" id="rematch-status" role="status" hidden></p>
+        <div class="dialog-actions">
+          <button type="button" class="primary-btn" id="btn-play-again">Play again</button>
+          <button type="button" class="primary-btn" id="btn-rematch" aria-pressed="false" hidden>Play again</button>
+          <button type="button" class="secondary-btn" id="btn-victory-lobby">Back to lobby</button>
+          <button type="button" class="secondary-btn" id="btn-victory-close">View board</button>
+        </div>
+      </div>
+    </dialog>
+
+    <!-- Rules & Shortcuts Dialog -->
+    <dialog class="app-dialog" id="rules-dialog" aria-labelledby="rules-title">
+      <div class="dialog-body">
+        <div class="dialog-head">
+          <h2 class="dialog-title" id="rules-title">How to play</h2>
+          <button type="button" class="close-btn" id="btn-rules-close" aria-label="Close rules">Close</button>
+        </div>
+        <div class="dialog-turn" id="rules-turn" hidden>
+          <span class="dialog-turn-text" id="rules-turn-text"></span>
+          <button type="button" class="primary-btn" id="btn-rules-turn">Back to board</button>
+        </div>
+        <h3 class="dialog-subhead">Core rules</h3>
+        <div class="rules-visual-grid">
+          <div class="rules-visual-card">
+            <svg viewBox="0 0 120 56" class="rules-diagram" aria-hidden="true">
+              <rect x="6" y="10" width="36" height="36" rx="6" fill="#ffffff" stroke="#16202e" stroke-width="2.5"/>
+              <circle cx="16" cy="19" r="3.4" fill="#16202e"/><circle cx="32" cy="19" r="3.4" fill="#16202e"/>
+              <circle cx="16" cy="28" r="3.4" fill="#16202e"/><circle cx="32" cy="28" r="3.4" fill="#16202e"/>
+              <circle cx="16" cy="37" r="3.4" fill="#16202e"/><circle cx="32" cy="37" r="3.4" fill="#16202e"/>
+              <path d="M48 28h22m-6-6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+              <rect x="78" y="10" width="36" height="36" rx="5" fill="#ee1d17" stroke="#16202e" stroke-width="2"/>
+              <circle cx="96" cy="28" r="10" fill="#ffffff" stroke="#16202e" stroke-width="2"/>
+              <circle cx="96" cy="28" r="5" fill="#ee1d17"/>
+            </svg>
+            <p class="rules-visual-caption"><strong>Roll a 6 to start</strong><span>Bring a piece out onto your start square.</span></p>
+          </div>
+
+          <div class="rules-visual-card">
+            <svg viewBox="0 0 120 56" class="rules-diagram" aria-hidden="true">
+              <rect x="10" y="10" width="38" height="36" rx="4" fill="#ffffff" stroke="#6d7b8c" stroke-width="1.8"/>
+              <polygon points="29,16 32.5,24 41,24.8 34.5,30.5 36.4,39 29,34.5 21.6,39 23.5,30.5 17,24.8 25.5,24" fill="none" stroke="#16202e" stroke-width="2" stroke-linejoin="round"/>
+              <rect x="72" y="10" width="38" height="36" rx="4" fill="#009b3f" stroke="#16202e" stroke-width="1.8"/>
+              <circle cx="91" cy="28" r="10" fill="#ffffff" stroke="#16202e" stroke-width="2"/>
+              <circle cx="91" cy="28" r="5" fill="#009b3f"/>
+              <text x="60" y="33" text-anchor="middle" font-size="13" font-weight="700" fill="currentColor">&amp;</text>
+            </svg>
+            <p class="rules-visual-caption"><strong>Safe squares</strong><span>Stars and colored starts cannot be captured.</span></p>
+          </div>
+
+          <div class="rules-visual-card">
+            <svg viewBox="0 0 120 56" class="rules-diagram" aria-hidden="true">
+              <rect x="10" y="10" width="36" height="36" rx="4" fill="#ffffff" stroke="#6d7b8c" stroke-width="1.8"/>
+              <circle cx="28" cy="28" r="9.5" fill="#f8da16" stroke="#16202e" stroke-width="2"/>
+              <circle cx="28" cy="28" r="2.6" fill="#16202e"/>
+              <path d="M50 28h18m-5-5 5 5-5 5" fill="none" stroke="#ee1d17" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+              <rect x="74" y="10" width="36" height="36" rx="4" fill="#ffffff" stroke="#6d7b8c" stroke-width="1.8"/>
+              <circle cx="92" cy="28" r="10" fill="#ee1d17" stroke="#16202e" stroke-width="2"/>
+              <polygon points="92,22 97,28 92,34 87,28" fill="#ffffff"/>
+            </svg>
+            <p class="rules-visual-caption"><strong>Capture &amp; bonus roll</strong><span>Send rivals back along the track to their yard.</span></p>
+          </div>
+
+          <div class="rules-visual-card">
+            <svg viewBox="0 0 120 56" class="rules-diagram" aria-hidden="true">
+              <rect x="10" y="10" width="44" height="36" rx="4" fill="#ffffff" stroke="#6d7b8c" stroke-width="1.8"/>
+              <rect x="14" y="14" width="36" height="28" rx="4" fill="none" stroke="#a68a00" stroke-width="2.4" stroke-dasharray="6 4"/>
+              <path d="M59 28h12m-4-4 4 4-4 4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+              <rect x="76" y="10" width="36" height="36" rx="4" fill="#ffffff" stroke="#a68a00" stroke-width="3"/>
+              <circle cx="94" cy="28" r="10" fill="#f8da16" stroke="#16202e" stroke-width="2"/>
+              <circle cx="94" cy="28" r="3" fill="#16202e"/>
+            </svg>
+            <p class="rules-visual-caption"><strong>Last-move boxes</strong><span>Dashed = moved from. Solid = landed on.</span></p>
+          </div>
+        </div>
+
+        <ul class="rules-list">
+          <li>Move clockwise, then up your colored lane into the center.</li>
+          <li>You need the exact roll to finish. Rolling a <strong>6</strong>, capturing, or reaching home gives another roll.</li>
+          <li>First player to bring every piece home wins.</li>
+        </ul>
+
+        <h3 class="dialog-subhead">Game modes</h3>
+        <div class="rules-modes-grid">
+          <div class="rules-mode-item"><strong>Classic</strong><span>4 pieces each</span></div>
+          <div class="rules-mode-item"><strong>Fast start</strong><span>1 piece starts on track</span></div>
+          <div class="rules-mode-item"><strong>Sprint</strong><span>2 pieces each</span></div>
+          <div class="rules-mode-item"><strong>5 minutes</strong><span>Most points wins (2x in last minute)</span></div>
+        </div>
+
+        <h3 class="dialog-subhead">Timer &amp; connection</h3>
+        <ul class="rules-list">
+          <li>Turn clock (10s default, editable in Settings) never pauses. Timeouts auto-play.</li>
+          <li>Disconnected players get 20 seconds to return before their turns are skipped.</li>
+        </ul>
+
+        <h3 class="dialog-subhead">Fair dice</h3>
+        <p class="rules-summary-note">Everyone gets the same share of each number over a match. Rolls stay unpredictable while keeping games lively — freeing stuck pieces and giving trailing players fair comeback chances. Same rules apply to every seat, including bots.</p>
+
+        <h3 class="dialog-subhead">Shortcuts</h3>
+        <div class="rules-keys">
+          <span><kbd>Space</kbd> / <kbd>R</kbd> Roll</span>
+          <span><kbd>1</kbd>–<kbd>4</kbd> Move piece</span>
+          <span><kbd>Esc</kbd> Close</span>
+        </div>
+      </div>
+    </dialog>
+
+    <!-- Settings Dialog -->
+    <dialog class="app-dialog" id="settings-dialog" aria-labelledby="settings-title">
+      <div class="dialog-body">
+        <div class="dialog-head">
+          <h2 class="dialog-title" id="settings-title">Settings</h2>
+          <button type="button" class="close-btn" id="btn-settings-close" aria-label="Close settings">Close</button>
+        </div>
+        <div class="dialog-turn" id="settings-turn" hidden>
+          <span class="dialog-turn-text" id="settings-turn-text"></span>
+          <button type="button" class="primary-btn" id="btn-settings-turn">Back to board</button>
+        </div>
+
+        <div class="settings-section">
+          <h3 class="dialog-subhead">Display</h3>
+          <label class="select-row" for="set-theme">
+            <span>Theme</span>
+            <select id="set-theme" class="rule-select">
+              <option value="light">Light</option>
+              <option value="dark">Dark</option>
+            </select>
+          </label>
+          <label class="select-row" for="set-rotation">
+            <span>Board direction</span>
+            <select id="set-rotation" class="rule-select">
+              <option value="0">Red top-left</option>
+              <option value="1">Blue top-left</option>
+              <option value="2">Yellow top-left</option>
+              <option value="3">Green top-left</option>
+            </select>
+          </label>
+          <label class="select-row" for="opt-turn-timer">
+            <span>Turn timer</span>
+            <select id="opt-turn-timer" name="turn-timer" class="rule-select">
+              <option value="10">10 seconds</option>
+              <option value="12" selected>12 seconds</option>
+              <option value="15">15 seconds</option>
+              <option value="20">20 seconds</option>
+              <option value="30">30 seconds</option>
+              <option value="0">No limit</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="settings-section">
+          <h3 class="dialog-subhead">Sound</h3>
+          <label class="toggle-row" for="set-muted">
+            <input type="checkbox" id="set-muted" />
+            <span>Mute</span>
+          </label>
+          <label class="select-row" for="set-volume">
+            <span>Volume (<span id="set-volume-val">85%</span>)</span>
+            <input type="range" id="set-volume" class="settings-volume" min="0" max="100" step="5" value="85" />
+          </label>
+        </div>
+
+        <div class="settings-section" id="settings-match-rules" hidden>
+          <h3 class="dialog-subhead">This match</h3>
+          <p class="panel-note" id="settings-rules-summary"></p>
+        </div>
+
+        <div class="settings-section" id="settings-history" hidden>
+          <details class="rail-details">
+            <summary class="rail-details-summary">
+              <span>Move history</span>
+              <span class="rail-count-pill" id="move-log-count">0</span>
+            </summary>
+            <div class="rail-details-body">
+              <ol class="move-log" id="move-log"></ol>
+            </div>
+          </details>
+        </div>
+
+        <div class="settings-section" id="settings-room" hidden>
+          <details class="rail-details">
+            <summary class="rail-details-summary">
+              <span>In this room</span>
+              <span class="rail-count-pill" id="room-roster-count">0</span>
+            </summary>
+            <div class="rail-details-body">
+              <p class="panel-note" id="room-roster-note"></p>
+              <ul class="roster-list" id="room-roster-list"></ul>
+            </div>
+          </details>
+          <button type="button" class="secondary-btn" id="btn-resync" hidden>Refresh board from host</button>
+        </div>
+
+        <div class="settings-section">
+          <p class="panel-note" id="settings-stats"></p>
+          <button type="button" class="secondary-btn" id="btn-reset-prefs">Reset rules and record</button>
+          <p class="panel-note" id="settings-note" aria-live="polite" hidden></p>
+        </div>
+
+        <div class="settings-section">
+          <p class="panel-note" id="app-credit">Built by kidnapper (ID: O0Q3LBK07464)</p>
+        </div>
+      </div>
+    </dialog>
+
+    <!-- Confirm leaving active match back to lobby -->
+    <dialog class="app-dialog" id="confirm-lobby-dialog" aria-labelledby="confirm-lobby-title">
+      <div class="dialog-body">
+        <h2 class="dialog-title" id="confirm-lobby-title">End this match?</h2>
+        <p class="dialog-sub">Everyone goes back to the lobby and the match is lost.</p>
+        <div class="dialog-actions">
+          <button type="button" class="danger-btn" id="btn-confirm-lobby-yes">End match</button>
+          <button type="button" class="secondary-btn" id="btn-confirm-lobby-no">Keep playing</button>
+        </div>
+      </div>
+    </dialog>
+
+    <dialog class="app-dialog" id="remove-dialog" aria-labelledby="remove-title">
+      <div class="dialog-body">
+        <h2 class="dialog-title" id="remove-title">Remove player?</h2>
+        <p class="dialog-sub">Their pieces leave the board and they cannot rejoin this match.</p>
+        <div class="dialog-actions">
+          <button type="button" class="danger-btn" id="btn-remove-yes">Remove player</button>
+          <button type="button" class="secondary-btn" id="btn-remove-no">Keep in match</button>
+        </div>
+      </div>
+    </dialog>
+
+    <dialog class="app-dialog" id="leave-dialog" aria-labelledby="leave-title">
+      <div class="dialog-body">
+        <h2 class="dialog-title" id="leave-title">Leave this match?</h2>
+        <p class="dialog-sub" id="leave-sub">Your pieces leave the board and you cannot rejoin this match.</p>
+        <div class="dialog-actions">
+          <button type="button" class="danger-btn" id="btn-leave-yes">Leave match</button>
+          <button type="button" class="secondary-btn" id="btn-leave-no">Keep playing</button>
+        </div>
+      </div>
+    </dialog>
+
+    <div class="sr-only" id="live-announcer" aria-live="polite" aria-atomic="true"></div>
+
+    <script type="module" src="./js/app.js?v=20261220zs"></script>
+  </body>
+</html>
