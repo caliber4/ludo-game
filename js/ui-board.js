@@ -20,7 +20,7 @@ import {
   getRollStakes,
   isHomeUnlocked,
   isTokenShielded,
-} from './ludo-engine.js?v=20261221r';
+} from './ludo-engine.js?v=20261221s';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -1235,12 +1235,12 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
     for (const item of entries) {
       const node = tokenNodes.get(item.key);
       if (!node) continue;
-      if (!item.activeInFormat) {
+      if (!item.activeInFormat || (!item.seatActive && state.phase !== 'lobby')) {
         node.style.display = 'none';
         continue;
       }
       node.style.display = '';
-      node.style.opacity = item.seatActive ? '1' : state.phase === 'lobby' ? '0.68' : '0.12';
+      node.style.opacity = item.seatActive ? '1' : '0.68';
       if (!animating) {
         setTransform(node, item.x, item.y, item.scale, item.scale);
         tokensLayer.appendChild(node);
