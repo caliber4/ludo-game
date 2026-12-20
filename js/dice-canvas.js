@@ -66,7 +66,7 @@ export function createDiceRenderer(host) {
     dieSize = Math.max(28, Math.round(raw));
     const nextW = dieSize + BLEED * 2;
     const nextH = dieSize + BLEED * 2;
-    const nextDpr = Math.min(3, Math.max(1, (typeof window !== 'undefined' && window.devicePixelRatio) || 1));
+    const nextDpr = Math.min(2, Math.max(1, (typeof window !== 'undefined' && window.devicePixelRatio) || 1));
     if (nextW !== logicalW || nextH !== logicalH || nextDpr !== dpr) {
       logicalW = nextW;
       logicalH = nextH;
@@ -260,89 +260,126 @@ export function createDiceRenderer(host) {
     const flips = spinMs <= 340 ? 2 : 3;
     const dir = Math.random() < 0.5 ? 1 : -1;
 
-    // Pick distinct intermediate faces so every edge-crossing reveals a fresh number.
-    const seq = [currentFace >= 1 && currentFace <= 6 ? currentFace : 1];
+    const flipList = [currentFace >= 1 && currentFace <= 6 ? currentFace : 1];
     for (let i = 0; i < flips - 1; i += 1) {
       let next = 1 + Math.floor(Math.random() * 6);
-      if (next === seq[seq.length - 1]) next = (next % 6) + 1;
+      if (next === flipList[flipList.length - 1]) next = (next % 6) + 1;
       if (i === flips - 2 && next === target) next = (next % 6) + 1;
-      seq.push(next);
+      flipList.push(next);
     }
-    seq.push(target);
+    flipList.push(target);
 
-    const start = performance.now();
+    // Draw the launch frame synchronously so the die reacts on the exact tap millisecond.
+    renderFrame({ face: flipList[0] });
 
     return new Promise((resolve) => {
-      const tick = (now) => {
-        if (myToken !== rollToken) {
-          resolve(false);
-          return;
+      let settled = false;
+      let start = null;
+      let fallbackTimer = 0;
+
+      const finish = (completed) => {
+        if (settled) return;
+        settled = true;
+        if (fallbackTimer) {
+          clearTimeout(fallbackTimer);
+          fallbackTimer = 0;
         }
-        const elapsed = now - start;
-        if (elapsed >= totalMs) {
+        if (rafId) {
+          cancelAnimationFrame(rafId);
           rafId = 0;
+        }
+        if (completed) {
           currentFace = target;
-          renderFrame({ face: target });
-          resolve(true);
+          try {
+            renderFrame({ face: target });
+          } catch {
+            // Keep state valid even if WebView drops canvas context briefly.
+          }
+        }
+        resolve(completed);
+      };
+
+      // Guarantee the roll resolves cleanly even if a mobile WebView throttles rAF.
+      fallbackTimer = typeof window !== 'undefined' && window.setTimeout
+        ? window.setTimeout(() => finish(myToken === rollToken), totalMs + 140)
+        : 0;
+
+      const tick = (now) => {
+        if (settled) return;
+        if (myToken !== rollToken) {
+          finish(false);
+          return;
+        }
+        if (start === null) start = typeof now === 'number' && Number.isFinite(now) ? now : 0;
+        const safeNow = typeof now === 'number' && Number.isFinite(now) ? now : start;
+        const elapsed = Math.max(0, safeNow - start);
+
+        if (elapsed >= totalMs) {
+          finish(true);
           return;
         }
 
-        if (elapsed < spinMs) {
-          const u = elapsed / spinMs;
-          // Smooth parabolic jump up & crisp gravity drop back onto the tray.
-          const lift = Math.sin(Math.PI * Math.pow(u, 0.85));
-          const offsetY = -lift * (dieSize * 0.34);
+        try {
+          if (elapsed < spinMs) {
+            const u = clamp01(elapsed / spinMs);
+            // Smooth parabolic jump up & crisp gravity drop back onto the tray.
+            const lift = Math.sin(Math.PI * Math.pow(u, 0.85));
+            const offsetY = -lift * (dieSize * 0.34);
 
-          // Smooth decelerating spin angle across the total flip count.
-          const eased = 1 - Math.pow(1 - u, 2.25);
-          const phase = eased * flips * Math.PI;
-          const cosP = Math.cos(phase);
-          const flipIndex = Math.min(seq.length - 1, Math.floor((phase + Math.PI / 2) / Math.PI));
-          const shownFace = seq[flipIndex];
-          const sizePop = 1 + lift * 0.14;
-          const squash = u > 0.88 ? Math.sin(((u - 0.88) / 0.12) * Math.PI) * 0.08 : 0;
+            // Smooth decelerating spin angle across the total flip count.
+            const eased = 1 - Math.pow(1 - u, 2.25);
+            const phase = eased * flips * Math.PI;
+            const cosP = Math.cos(phase);
+            const flipIndex = Math.min(flipList.length - 1, Math.floor((phase + Math.PI / 2) / Math.PI));
+            const shownFace = flipList[flipIndex];
+            const sizePop = 1 + lift * 0.14;
+            const squash = u > 0.88 ? Math.sin(((u - 0.88) / 0.12) * Math.PI) * 0.08 : 0;
 
-          renderFrame({
-            face: shownFace,
-            offsetY,
-            scaleX: (Math.abs(cosP) * sizePop) + squash,
-            scaleY: (sizePop - squash * 0.8),
-            rotate: Math.sin(u * Math.PI * 2) * 0.22 * (1 - u * 0.55) * dir,
-            shadowLift: lift,
-            flipDepth: Math.sin(phase) * (1 - u * 0.15),
-          });
-        } else {
-          // Weighted micro-settle + optional golden 6 ring or miss shake.
-          const s = (elapsed - spinMs) / settleMs;
-          let scaleX = 1;
-          let scaleY = 1;
-          let offsetX = 0;
-          let offsetY = 0;
-          let ringProgress = -1;
-
-          if (isSix) {
-            const pop = Math.sin(s * Math.PI) * (1 - s * 0.45);
-            scaleX = 1 + pop * 0.14;
-            scaleY = 1 + pop * 0.14;
-            ringProgress = s;
-          } else if (isMiss) {
-            offsetX = Math.sin(s * Math.PI * 4) * (1 - s) * 3.5;
+            renderFrame({
+              face: shownFace,
+              offsetY,
+              scaleX: Math.abs(cosP) * sizePop + squash,
+              scaleY: sizePop - squash * 0.8,
+              rotate: Math.sin(u * Math.PI * 2) * 0.22 * (1 - u * 0.55) * dir,
+              shadowLift: lift,
+              flipDepth: Math.sin(phase) * (1 - u * 0.15),
+            });
           } else {
-            const bounce = Math.sin(s * Math.PI) * (1 - s);
-            offsetY = -bounce * 2.5;
-            scaleX = 1 + (1 - bounce) * 0.02 * (1 - s);
-            scaleY = 1 - (1 - bounce) * 0.02 * (1 - s);
-          }
+            // Weighted micro-settle + optional golden 6 ring or miss shake.
+            const s = clamp01((elapsed - spinMs) / settleMs);
+            let scaleX = 1;
+            let scaleY = 1;
+            let offsetX = 0;
+            let offsetY = 0;
+            let ringProgress = -1;
 
-          renderFrame({
-            face: target,
-            offsetX,
-            offsetY,
-            scaleX,
-            scaleY,
-            shadowLift: Math.max(0, -offsetY / 10),
-            ringProgress,
-          });
+            if (isSix) {
+              const pop = Math.sin(s * Math.PI) * (1 - s * 0.45);
+              scaleX = 1 + pop * 0.14;
+              scaleY = 1 + pop * 0.14;
+              ringProgress = s;
+            } else if (isMiss) {
+              offsetX = Math.sin(s * Math.PI * 4) * (1 - s) * 3.5;
+            } else {
+              const bounce = Math.sin(s * Math.PI) * (1 - s);
+              offsetY = -bounce * 2.5;
+              scaleX = 1 + (1 - bounce) * 0.02 * (1 - s);
+              scaleY = 1 - (1 - bounce) * 0.02 * (1 - s);
+            }
+
+            renderFrame({
+              face: target,
+              offsetX,
+              offsetY,
+              scaleX,
+              scaleY,
+              shadowLift: Math.max(0, -offsetY / 10),
+              ringProgress,
+            });
+          }
+        } catch {
+          finish(true);
+          return;
         }
 
         rafId = requestAnimationFrame(tick);

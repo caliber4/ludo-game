@@ -29,11 +29,11 @@ import {
   removePlayer,
   chooseBotMove,
   activeSeatColors,
-} from './ludo-engine.js?v=20261221q';
-import { createBoardRenderer } from './ui-board.js?v=20261221q';
-import { createFree4TalkBridge, ROLE, DISPLAY_MODE } from './free4talk.js?v=20261221q';
-import { createSoundEngine } from './sound.js?v=20261221q';
-import { createDiceRenderer } from './dice-canvas.js?v=20261221q';
+} from './ludo-engine.js?v=20261221r';
+import { createBoardRenderer } from './ui-board.js?v=20261221r';
+import { createFree4TalkBridge, ROLE, DISPLAY_MODE } from './free4talk.js?v=20261221r';
+import { createSoundEngine } from './sound.js?v=20261221r';
+import { createDiceRenderer } from './dice-canvas.js?v=20261221r';
 
 const STORAGE_THEME = 'royal_ludo_theme';
 const STORAGE_MUTED = 'royal_ludo_muted';
@@ -3239,6 +3239,9 @@ function renderCornerPods() {
     if (isCurrent) {
       if (dom.btnRoll && dom.btnRoll.parentElement !== ref.dieSlot) {
         ref.dieSlot.appendChild(dom.btnRoll);
+        if (!app.rollingAnim) {
+          setDieFaceValue(app.state.dice || app.displayDice || 0);
+        }
       }
     } else if (ref.dieSlot.children.length > 0 && dom.btnRoll.parentElement === ref.dieSlot) {
       dom.diceZone.appendChild(dom.btnRoll);
