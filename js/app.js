@@ -29,10 +29,10 @@ import {
   removePlayer,
   chooseBotMove,
   activeSeatColors,
-} from './ludo-engine.js?v=20261221m';
-import { createBoardRenderer } from './ui-board.js?v=20261221m';
-import { createFree4TalkBridge, ROLE, DISPLAY_MODE } from './free4talk.js?v=20261221m';
-import { createSoundEngine } from './sound.js?v=20261221m';
+} from './ludo-engine.js?v=20261221n';
+import { createBoardRenderer } from './ui-board.js?v=20261221n';
+import { createFree4TalkBridge, ROLE, DISPLAY_MODE } from './free4talk.js?v=20261221n';
+import { createSoundEngine } from './sound.js?v=20261221n';
 
 const STORAGE_THEME = 'royal_ludo_theme';
 const STORAGE_MUTED = 'royal_ludo_muted';
@@ -2056,68 +2056,66 @@ async function runDiceTumble(finalValue, outcomeType = 'rolled', quickFinish = f
 
   if (!reduced) {
     const isTense = suspense === 'high' || suspense === 'clutch';
-    const spinMs = quickFinish ? (isTense ? 360 : 280) : { high: 560, clutch: 620 }[suspense] || 480;
-    const prevFace = app.displayDice >= 1 && app.displayDice <= 6 ? app.displayDice : 1;
-    const measuredSize = Number(dom.dieFace.offsetWidth) || Number(dom.dieFace.getBoundingClientRect?.().width) || 46;
-    const half = measuredSize / 2;
+    const spinMs = quickFinish ? (isTense ? 300 : 220) : { high: 520, clutch: 600 }[suspense] || 440;
+    const faceCount = quickFinish ? 4 : isTense ? 8 : 6;
+    const stepMs = Math.max(46, Math.round(spinMs / faceCount));
+    const el = dom.dieFace;
 
-    dom.dieFace.classList.add('is-cube-active');
-    dom.dieFace.innerHTML = renderDieCubeHtml();
-    const cube = dom.dieFace.querySelector?.('.die-cube');
-    if (cube?.style) {
-      const [startX, startY] = DIE_FACE_ANGLES[prevFace] || [0, 0];
-      const [baseX, baseY] = DIE_FACE_ANGLES[finalValue] || [0, 0];
-      const swapAxes = Math.random() < 0.5;
-      const turnsX = quickFinish ? 1 : (swapAxes ? 2 : 1);
-      const turnsY = quickFinish ? 1 : (swapAxes ? 1 : 2);
-      const dirX = Math.random() < 0.5 ? 1 : -1;
-      const dirY = Math.random() < 0.5 ? 1 : -1;
-      const endX = baseX + dirX * turnsX * 360;
-      const endY = baseY + dirY * turnsY * 360;
-      const liftX = startX + (endX - startX) * 0.22;
-      const liftY = startY + (endY - startY) * 0.22;
-      const midX = startX + (endX - startX) * 0.62;
-      const midY = startY + (endY - startY) * 0.62;
-      const dropX = startX + (endX - startX) * 0.92;
-      const dropY = startY + (endY - startY) * 0.92;
+    // Pick a crisp sequence of non-repeating faces ending cleanly on finalValue.
+    let prev = app.displayDice >= 1 && app.displayDice <= 6 ? app.displayDice : 1;
+    const seq = [];
+    for (let i = 0; i < faceCount - 1; i += 1) {
+      let next = 1 + Math.floor(Math.random() * 6);
+      if (next === prev) next = (next % 6) + 1;
+      if (i === faceCount - 2 && next === finalValue) next = (next % 6) + 1;
+      seq.push(next);
+      prev = next;
+    }
 
-      const f0 = `translate3d(0, 0, -${half}px) scale(1) rotateX(${startX}deg) rotateY(${startY}deg)`;
-      const f1 = `translate3d(0, -10px, -${half}px) scale(1.16) rotateX(${liftX.toFixed(1)}deg) rotateY(${liftY.toFixed(1)}deg)`;
-      const f2 = `translate3d(0, -14px, -${half}px) scale(1.2) rotateX(${midX.toFixed(1)}deg) rotateY(${midY.toFixed(1)}deg)`;
-      const f3 = `translate3d(0, 1.5px, -${half}px) scale(0.95) rotateX(${dropX.toFixed(1)}deg) rotateY(${dropY.toFixed(1)}deg)`;
-      const f4 = `translate3d(0, 0, -${half}px) scale(1) rotateX(${endX}deg) rotateY(${endY}deg)`;
-
-      if (typeof cube.animate === 'function') {
-        cube.style.transform = f4;
-        const anim = cube.animate(
+    const useWaapi = typeof el.animate === 'function';
+    const hopAnim = useWaapi
+      ? el.animate(
           [
-            { transform: f0, offset: 0 },
-            { transform: f1, offset: 0.2 },
-            { transform: f2, offset: 0.56 },
-            { transform: f3, offset: 0.86 },
-            { transform: f4, offset: 1 },
+            { transform: 'translate3d(0, 0, 0) scale(1, 1) rotate(0deg)', offset: 0 },
+            { transform: 'translate3d(0, -10px, 0) scale(1.12, 1.12) rotate(-12deg)', offset: 0.22 },
+            { transform: 'translate3d(0, -13px, 0) scale(0.92, 1.1) rotate(11deg)', offset: 0.44 },
+            { transform: 'translate3d(0, -9px, 0) scale(1.12, 0.94) rotate(-8deg)', offset: 0.64 },
+            { transform: 'translate3d(0, -3px, 0) scale(0.97, 1.05) rotate(4deg)', offset: 0.8 },
+            { transform: 'translate3d(0, 1.5px, 0) scale(1.07, 0.93) rotate(0deg)', offset: 0.9 },
+            { transform: 'translate3d(0, 0, 0) scale(1, 1) rotate(0deg)', offset: 1 },
           ],
           {
             duration: spinMs,
-            easing: 'cubic-bezier(0.25, 0.46, 0.45, 0.94)',
-            fill: 'forwards',
+            easing: 'cubic-bezier(0.22, 0.61, 0.36, 1)',
+            fill: 'none',
           }
-        );
-        await Promise.race([
-          anim.finished.catch(() => {}),
-          new Promise((r) => window.setTimeout(r, spinMs + 50)),
-        ]);
-        if (token !== app.diceRollToken) {
-          anim.cancel?.();
-          return false;
-        }
-      } else {
-        cube.style.transition = `transform ${spinMs}ms cubic-bezier(0.22, 0.61, 0.36, 1)`;
-        cube.style.transform = f4;
-        await new Promise((r) => window.setTimeout(r, spinMs + 30));
+        )
+      : null;
+
+    for (let i = 0; i < seq.length; i += 1) {
+      if (token !== app.diceRollToken) {
+        hopAnim?.cancel?.();
+        return false;
       }
+      el.innerHTML = renderDieSvg(seq[i]);
+      const delay = i >= seq.length - 2 ? Math.round(stepMs * 1.25) : stepMs;
+      await new Promise((r) => window.setTimeout(r, delay));
+    }
+
+    if (token !== app.diceRollToken) {
+      hopAnim?.cancel?.();
+      return false;
+    }
+
+    // Reveal the real final face right as the die drops into place for zero swap pop.
+    el.innerHTML = renderDieSvg(finalValue);
+    if (hopAnim) {
+      await Promise.race([
+        hopAnim.finished.catch(() => {}),
+        new Promise((r) => window.setTimeout(r, 140)),
+      ]);
     } else {
-      await new Promise((r) => window.setTimeout(r, 120));
+      await new Promise((r) => window.setTimeout(r, 70));
     }
   }
 
