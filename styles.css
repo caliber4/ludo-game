@@ -890,6 +890,28 @@ select,
   transform-origin: center center;
 }
 
+.die-face.has-canvas {
+  position: relative;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  overflow: visible;
+}
+
+.die-face.has-canvas.is-rolling {
+  box-shadow: none;
+}
+
+.die-canvas {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  display: block;
+  pointer-events: none;
+  z-index: 3;
+}
+
 .die-face.is-rolling {
   box-shadow: 0 8px 18px rgba(0, 0, 0, 0.38), inset 0 -2px 0 rgba(15, 23, 42, 0.08);
   will-change: transform;

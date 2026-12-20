@@ -29,10 +29,11 @@ import {
   removePlayer,
   chooseBotMove,
   activeSeatColors,
-} from './ludo-engine.js?v=20261221p';
-import { createBoardRenderer } from './ui-board.js?v=20261221p';
-import { createFree4TalkBridge, ROLE, DISPLAY_MODE } from './free4talk.js?v=20261221p';
-import { createSoundEngine } from './sound.js?v=20261221p';
+} from './ludo-engine.js?v=20261221q';
+import { createBoardRenderer } from './ui-board.js?v=20261221q';
+import { createFree4TalkBridge, ROLE, DISPLAY_MODE } from './free4talk.js?v=20261221q';
+import { createSoundEngine } from './sound.js?v=20261221q';
+import { createDiceRenderer } from './dice-canvas.js?v=20261221q';
 
 const STORAGE_THEME = 'royal_ludo_theme';
 const STORAGE_MUTED = 'royal_ludo_muted';
@@ -294,6 +295,16 @@ const dom = {
   btnLeaveNo: document.getElementById('btn-leave-no'),
   liveAnnouncer: document.getElementById('live-announcer'),
 };
+
+const diceCanvas = createDiceRenderer(dom.dieFace);
+
+function setDieFaceValue(val) {
+  if (diceCanvas) {
+    diceCanvas.setFace(val);
+  } else {
+    dom.dieFace.innerHTML = renderDieSvg(val);
+  }
+}
 
 function createCleanUiLobbyState() {
   const s = createLobbyState('local-owner');
@@ -644,6 +655,7 @@ function clearTimers() {
 
 function cancelAnimations() {
   app.diceRollToken += 1;
+  diceCanvas?.cancel();
   app.moveAnimToken += 1;
   app.rollingAnim = false;
   app.guestReceivedRollStart = false;
@@ -2054,106 +2066,50 @@ async function runDiceTumble(finalValue, outcomeType = 'rolled', quickFinish = f
   dom.rollPrimary.textContent = 'Rolling…';
   dom.rollSecondary.textContent = '';
 
-  if (!reduced) {
+  if (diceCanvas) {
     const isTense = suspense === 'high' || suspense === 'clutch';
-    const spinMs = quickFinish ? (isTense ? 300 : 220) : { high: 520, clutch: 600 }[suspense] || 440;
-    const faceCount = quickFinish ? 4 : isTense ? 8 : 6;
-    const stepMs = Math.max(46, Math.round(spinMs / faceCount));
-    const el = dom.dieFace;
-
-    // Pick a crisp sequence of non-repeating faces ending cleanly on finalValue.
-    let prev = app.displayDice >= 1 && app.displayDice <= 6 ? app.displayDice : 1;
-    const seq = [];
-    for (let i = 0; i < faceCount - 1; i += 1) {
-      let next = 1 + Math.floor(Math.random() * 6);
-      if (next === prev) next = (next % 6) + 1;
-      if (i === faceCount - 2 && next === finalValue) next = (next % 6) + 1;
-      seq.push(next);
-      prev = next;
-    }
-
-    const useWaapi = typeof el.animate === 'function';
-    const hopAnim = useWaapi
-      ? el.animate(
-          [
-            { transform: 'translate3d(0, 0, 0) scale(1, 1) rotate(0deg)', offset: 0 },
-            { transform: 'translate3d(0, -10px, 0) scale(1.12, 1.12) rotate(-12deg)', offset: 0.22 },
-            { transform: 'translate3d(0, -13px, 0) scale(0.92, 1.1) rotate(11deg)', offset: 0.44 },
-            { transform: 'translate3d(0, -9px, 0) scale(1.12, 0.94) rotate(-8deg)', offset: 0.64 },
-            { transform: 'translate3d(0, -3px, 0) scale(0.97, 1.05) rotate(4deg)', offset: 0.8 },
-            { transform: 'translate3d(0, 1.5px, 0) scale(1.07, 0.93) rotate(0deg)', offset: 0.9 },
-            { transform: 'translate3d(0, 0, 0) scale(1, 1) rotate(0deg)', offset: 1 },
-          ],
-          {
-            duration: spinMs,
-            easing: 'cubic-bezier(0.22, 0.61, 0.36, 1)',
-            fill: 'none',
-          }
-        )
-      : null;
-
-    for (let i = 0; i < seq.length; i += 1) {
-      if (token !== app.diceRollToken) {
-        hopAnim?.cancel?.();
-        return false;
-      }
-      el.innerHTML = renderDieSvg(seq[i]);
-      const delay = i >= seq.length - 2 ? Math.round(stepMs * 1.25) : stepMs;
-      await new Promise((r) => window.setTimeout(r, delay));
-    }
-
-    if (token !== app.diceRollToken) {
-      hopAnim?.cancel?.();
-      return false;
-    }
-
-    // Reveal the real final face right as the die drops into place for zero swap pop.
-    el.innerHTML = renderDieSvg(finalValue);
-    if (hopAnim) {
-      await Promise.race([
-        hopAnim.finished.catch(() => {}),
-        new Promise((r) => window.setTimeout(r, 140)),
-      ]);
-    } else {
-      await new Promise((r) => window.setTimeout(r, 70));
-    }
+    const spinMs = quickFinish ? (isTense ? 340 : 280) : { high: 580, clutch: 640 }[suspense] || 480;
+    const ok = await diceCanvas.roll(finalValue, {
+      durationMs: spinMs,
+      isSix: finalValue === 6 && outcomeType !== 'triple_six',
+      isMiss: outcomeType === 'triple_six' || outcomeType === 'no_moves',
+      reduced,
+    });
+    if (!ok || token !== app.diceRollToken) return false;
+  } else if (!reduced) {
+    await new Promise((r) => window.setTimeout(r, quickFinish ? 200 : 320));
   }
 
   if (token !== app.diceRollToken) return false;
 
   app.displayDice = finalValue;
   dom.dieFace.classList.remove('is-rolling', 'is-cube-active');
-  dom.dieFace.innerHTML = renderDieSvg(finalValue);
+  setDieFaceValue(finalValue);
   dom.turnStatus.textContent = `Rolled ${finalValue}`;
   sound.playDiceLand(finalValue, { suppressSixChime: outcomeType === 'triple_six' });
 
   if (outcomeType === 'triple_six') {
-    dom.dieFace.classList.add('is-miss');
     sound.playForfeit();
     board.showCallout('Three 6s. Turn lost', 'miss');
-    await new Promise((r) => window.setTimeout(r, reduced ? 180 : 420));
+    await new Promise((r) => window.setTimeout(r, reduced ? 120 : 220));
   } else if (outcomeType === 'no_moves') {
-    dom.dieFace.classList.add('is-miss');
     if (nearMiss) {
       sound.playNearMiss();
       board.showCallout(nearMiss.kind === 'match_point' ? 'Missed win by 1!' : 'Missed capture by 1!', 'miss');
     } else {
       board.showCallout(`${finalValue}: no moves`, 'miss');
     }
-    await new Promise((r) => window.setTimeout(r, reduced ? 140 : 340));
+    await new Promise((r) => window.setTimeout(r, reduced ? 100 : 180));
   } else if (finalValue === 6) {
-    dom.dieFace.classList.add('is-six');
     const isDoubleSix = app.state.consecutiveSixes === 2;
     board.showCallout(isDoubleSix ? 'Double 6! Roll again' : '6! Roll again', 'six');
-    await new Promise((r) => window.setTimeout(r, reduced ? 90 : isDoubleSix ? 260 : 180));
+    await new Promise((r) => window.setTimeout(r, reduced ? 60 : isDoubleSix ? 160 : 100));
   } else if (nearMiss) {
-    dom.dieFace.classList.add('is-land');
     sound.playNearMiss();
     board.showCallout(nearMiss.kind === 'match_point' ? 'Missed win by 1!' : 'Missed capture by 1!', 'miss');
-    await new Promise((r) => window.setTimeout(r, reduced ? 90 : 240));
+    await new Promise((r) => window.setTimeout(r, reduced ? 60 : 140));
   } else {
-    dom.dieFace.classList.add('is-land');
-    await new Promise((r) => window.setTimeout(r, reduced ? 40 : 190));
+    await new Promise((r) => window.setTimeout(r, reduced ? 20 : 60));
   }
 
   if (token !== app.diceRollToken) {
@@ -2949,7 +2905,7 @@ function renderTurnCard() {
 
   dom.btnRoll.className = `roll-btn roll-btn--${color}`;
   if (!app.rollingAnim) {
-    dom.dieFace.innerHTML = renderDieSvg(app.state.dice || app.displayDice || 0);
+    setDieFaceValue(app.state.dice || app.displayDice || 0);
   }
   const canRoll =
     !isFinished && myTurn && app.state.turnPhase === 'roll' && !board.isAnimating() && !app.rollingAnim;
