@@ -3043,3 +3043,413 @@ body.is-minimized .app-shell {
     height: max(44px, 7.6%);
   }
 }
+
+/* =====================================================================
+   Corner Player Pods (Ludo King-style dice & name outside board corners)
+   ===================================================================== */
+.app-main.is-pods-layout {
+  grid-template-columns: minmax(0, 1fr) minmax(220px, 268px);
+}
+
+.app-main.is-pods-layout .board-arena {
+  gap: 6px;
+}
+
+.app-main.is-pods-layout .board-corner-layer {
+  display: none;
+}
+
+.app-main.is-pods-layout .turn-card .turn-header,
+.app-main.is-pods-layout .turn-card .dice-zone,
+.app-main.is-pods-layout .turn-card .turn-timer {
+  display: none;
+}
+
+.app-main.is-pods-layout .turn-card {
+  gap: 10px;
+  padding: 12px;
+  border-color: var(--border-subtle);
+  box-shadow: none;
+}
+
+.app-main.is-pods-layout .turn-status {
+  margin: 0;
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-align: center;
+  color: var(--ink-secondary);
+}
+
+.app-main.is-pods-layout .reactions-row {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.board-pods {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: min(100%, 700px);
+  flex-shrink: 0;
+  min-height: 58px;
+}
+
+.board-pods[hidden] {
+  display: none;
+}
+
+.corner-pod-spacer {
+  flex: 0 1 214px;
+  min-width: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.corner-pod {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex: 0 1 214px;
+  min-width: 0;
+  padding: 6px 8px 8px;
+  border-radius: 14px;
+  background: var(--bg-panel);
+  border: 2px solid var(--border-subtle);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.22);
+  overflow: hidden;
+  transition: border-color 180ms ease, box-shadow 180ms ease, opacity 180ms ease;
+}
+
+.corner-pod--right {
+  flex-direction: row-reverse;
+}
+
+.corner-pod--ruby { border-color: color-mix(in srgb, var(--ruby-solid) 45%, var(--border-subtle)); }
+.corner-pod--emerald { border-color: color-mix(in srgb, var(--emerald-solid) 45%, var(--border-subtle)); }
+.corner-pod--saffron { border-color: color-mix(in srgb, var(--saffron-solid) 50%, var(--border-subtle)); }
+.corner-pod--sapphire { border-color: color-mix(in srgb, var(--sapphire-solid) 45%, var(--border-subtle)); }
+
+.corner-pod.is-active.corner-pod--ruby {
+  border-color: var(--ruby-solid);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ruby-solid) 32%, transparent), 0 6px 18px rgba(0, 0, 0, 0.32);
+}
+.corner-pod.is-active.corner-pod--emerald {
+  border-color: var(--emerald-solid);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--emerald-solid) 32%, transparent), 0 6px 18px rgba(0, 0, 0, 0.32);
+}
+.corner-pod.is-active.corner-pod--saffron {
+  border-color: var(--saffron-solid);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--saffron-solid) 32%, transparent), 0 6px 18px rgba(0, 0, 0, 0.32);
+}
+.corner-pod.is-active.corner-pod--sapphire {
+  border-color: var(--sapphire-solid);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--sapphire-solid) 32%, transparent), 0 6px 18px rgba(0, 0, 0, 0.32);
+}
+
+.corner-pod.is-away {
+  opacity: 0.72;
+}
+
+.pod-profile {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.corner-pod--right .pod-profile {
+  flex-direction: row-reverse;
+  text-align: right;
+}
+
+.pod-avatar-wrap {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pod-avatar-slot {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-sunken);
+}
+
+.pod-avatar-fallback {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: #ffffff;
+  letter-spacing: 0.02em;
+}
+
+.pod-avatar-fallback--ruby { background: var(--ruby-solid); }
+.pod-avatar-fallback--emerald { background: var(--emerald-solid); }
+.pod-avatar-fallback--saffron { background: var(--saffron-solid); color: #16202e; }
+.pod-avatar-fallback--sapphire { background: var(--sapphire-solid); }
+
+.pod-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+
+.corner-pod--right .pod-meta {
+  align-items: flex-end;
+}
+
+.pod-name {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+}
+
+.pod-name-slot {
+  max-width: 96px;
+  height: 16px;
+}
+
+.pod-name-text {
+  font-size: 0.78rem;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--ink-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pod-progress {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.pod-pip {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  border: 1.5px solid var(--border-strong);
+  background: var(--bg-sunken);
+}
+
+.corner-pod--ruby .pod-pip.is-home { background: var(--ruby-solid); border-color: var(--ruby-solid); }
+.corner-pod--emerald .pod-pip.is-home { background: var(--emerald-solid); border-color: var(--emerald-solid); }
+.corner-pod--saffron .pod-pip.is-home { background: var(--saffron-solid); border-color: var(--saffron-solid); }
+.corner-pod--sapphire .pod-pip.is-home { background: var(--sapphire-solid); border-color: var(--sapphire-solid); }
+
+.pod-rank-tag {
+  font-size: 0.7rem;
+  font-weight: 800;
+  color: var(--ink-secondary);
+}
+
+.pod-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.pod-badge {
+  font-size: 0.65rem;
+  font-weight: 700;
+  line-height: 1;
+  padding: 2px 5px;
+  border-radius: 999px;
+  background: var(--bg-sunken);
+  color: var(--ink-secondary);
+  border: 1px solid var(--border-subtle);
+}
+
+.pod-badge--away {
+  color: #fde68a;
+  border-color: rgba(245, 158, 11, 0.45);
+  background: rgba(180, 83, 9, 0.25);
+}
+
+.pod-action-btn {
+  appearance: none;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-sunken);
+  color: var(--ink-primary);
+  font-family: var(--font-ui);
+  font-size: 0.65rem;
+  font-weight: 700;
+  line-height: 1;
+  padding: 3px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.pod-action-btn:hover {
+  border-color: var(--accent-solid);
+}
+
+.pod-action-btn--danger {
+  border-color: rgba(239, 68, 68, 0.6);
+  color: #fca5a5;
+}
+
+.pod-die-slot {
+  position: relative;
+  width: 48px;
+  height: 48px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 11px;
+  background: var(--bg-sunken);
+  border: 1.5px solid var(--border-subtle);
+}
+
+.corner-pod.is-active .pod-die-slot {
+  background: transparent;
+  border-color: transparent;
+}
+
+.pod-die-slot .roll-btn {
+  width: 48px;
+  height: 48px;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border-radius: 11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.3);
+}
+
+.pod-die-slot .die-face {
+  width: 42px;
+  height: 42px;
+  border-radius: 8px;
+}
+
+.pod-die-slot .die-cube,
+.pod-die-slot .die-cube-face {
+  width: 42px;
+  height: 42px;
+}
+
+.pod-die-slot .roll-hand-cue {
+  width: 30px;
+  height: 30px;
+  right: -8px;
+  bottom: -8px;
+}
+
+.pod-timer-track {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 4px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+.pod-timer-track[hidden] {
+  display: none;
+}
+
+.pod-timer-fill {
+  width: 100%;
+  height: 100%;
+  transform-origin: left center;
+  background: var(--accent-solid);
+  transition: transform 120ms linear;
+}
+
+.corner-pod--ruby .pod-timer-fill { background: var(--ruby-solid); }
+.corner-pod--emerald .pod-timer-fill { background: var(--emerald-solid); }
+.corner-pod--saffron .pod-timer-fill { background: var(--saffron-solid); }
+.corner-pod--sapphire .pod-timer-fill { background: var(--sapphire-solid); }
+
+.pod-timer-track.is-warning .pod-timer-fill { background: #f59e0b; }
+.pod-timer-track.is-urgent .pod-timer-fill { background: #ef4444; }
+
+.pod-timer-sec {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+@media (max-width: 899px) {
+  .app-main.is-pods-layout {
+    grid-template-columns: minmax(0, 1fr) minmax(190px, 224px);
+  }
+}
+
+@media (max-width: 519px), (orientation: portrait) and (max-width: 899px) {
+  .app-main.is-pods-layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+
+  .board-pods {
+    gap: 6px;
+    min-height: 50px;
+  }
+
+  .corner-pod {
+    flex: 1 1 50%;
+    padding: 5px 6px 7px;
+    gap: 6px;
+  }
+
+  .corner-pod-spacer {
+    flex: 1 1 50%;
+  }
+
+  .pod-avatar-wrap,
+  .pod-avatar-slot,
+  .pod-avatar-fallback {
+    width: 30px;
+    height: 30px;
+  }
+
+  .pod-die-slot,
+  .pod-die-slot .roll-btn {
+    width: 42px;
+    height: 42px;
+  }
+
+  .pod-die-slot .die-face,
+  .pod-die-slot .die-cube,
+  .pod-die-slot .die-cube-face {
+    width: 36px;
+    height: 36px;
+  }
+
+  .app-main.is-pods-layout .turn-card {
+    padding: 8px 10px;
+    gap: 6px;
+  }
+
+  .app-main.is-pods-layout .reactions-row {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}

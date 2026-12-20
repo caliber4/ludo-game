@@ -29,10 +29,10 @@ import {
   removePlayer,
   chooseBotMove,
   activeSeatColors,
-} from './ludo-engine.js?v=20261220zu';
-import { createBoardRenderer } from './ui-board.js?v=20261220zu';
-import { createFree4TalkBridge, ROLE, DISPLAY_MODE } from './free4talk.js?v=20261220zu';
-import { createSoundEngine } from './sound.js?v=20261220zu';
+} from './ludo-engine.js?v=20261220zv';
+import { createBoardRenderer } from './ui-board.js?v=20261220zv';
+import { createFree4TalkBridge, ROLE, DISPLAY_MODE } from './free4talk.js?v=20261220zv';
+import { createSoundEngine } from './sound.js?v=20261220zv';
 
 const STORAGE_THEME = 'royal_ludo_theme';
 const STORAGE_MUTED = 'royal_ludo_muted';
@@ -175,6 +175,9 @@ const dom = {
   minTitle: document.getElementById('min-title'),
   minSub: document.getElementById('min-sub'),
   minDie: document.getElementById('min-die'),
+  appMain: document.getElementById('app-main'),
+  boardPodsTop: document.getElementById('board-pods-top'),
+  boardPodsBottom: document.getElementById('board-pods-bottom'),
   boardMount: document.getElementById('board-mount'),
   tableRail: document.getElementById('table-rail'),
   loadingPanel: document.getElementById('loading-panel'),
@@ -670,17 +673,37 @@ function renderTurnReminders() {
 function updateTurnTimerBar() {
   if (!app.turnDeadline || !app.turnDurationMs) {
     dom.turnTimer.hidden = true;
+    for (const ref of cornerPodRefs.values()) {
+      ref.timerTrack.hidden = true;
+      ref.timerTrack.classList.remove('is-warning', 'is-urgent');
+    }
     return;
   }
   const remainMs = Math.max(0, app.turnDeadline - Date.now());
   const remainSec = Math.ceil(remainMs / 1000);
   const pct = Math.max(0, Math.min(100, (remainMs / app.turnDurationMs) * 100));
+  const scaleStr = `scaleX(${(pct / 100).toFixed(4)})`;
+  const isWarn = remainSec <= 6 && remainSec > 3;
+  const isUrgent = remainSec <= 3;
 
   dom.turnTimer.hidden = false;
   dom.turnTimerVal.textContent = `${remainSec}s`;
-  dom.turnTimerFill.style.transform = `scaleX(${(pct / 100).toFixed(4)})`;
-  dom.turnTimer.classList.toggle('is-warning', remainSec <= 6 && remainSec > 3);
-  dom.turnTimer.classList.toggle('is-urgent', remainSec <= 3);
+  dom.turnTimerFill.style.transform = scaleStr;
+  dom.turnTimer.classList.toggle('is-warning', isWarn);
+  dom.turnTimer.classList.toggle('is-urgent', isUrgent);
+  const activeColor = app.state.phase === 'playing' ? app.state.currentColor : null;
+  for (const [color, ref] of cornerPodRefs.entries()) {
+    const show = color === activeColor;
+    ref.timerTrack.hidden = !show;
+    if (show) {
+      ref.timerFill.style.transform = scaleStr;
+      ref.timerTrack.classList.toggle('is-warning', isWarn);
+      ref.timerTrack.classList.toggle('is-urgent', isUrgent);
+      ref.timerSec.textContent = `${remainSec}s`;
+    } else {
+      ref.timerTrack.classList.remove('is-warning', 'is-urgent');
+    }
+  }
   if (app.turnTimerVal !== remainSec) {
     app.turnTimerVal = remainSec;
     renderTurnReminders();
@@ -944,29 +967,28 @@ function getProfileElement(type, id, styleKey) {
   }
   const isCornerActive = styleKey === 'corner-active';
   const isCorner = styleKey === 'corner' || isCornerActive;
+  const isPod = styleKey === 'pod';
   const isTurn = styleKey === 'turn';
   const color = isCornerActive
     ? '#FFFFFF'
-    : isCorner
-      ? '#16202E'
-      : app.theme === 'dark'
-        ? '#F4F7FB'
-        : '#16202E';
+    : app.theme === 'dark'
+      ? '#F4F7FB'
+      : '#16202E';
   const isVictory = styleKey === 'victory';
   const isWaiting = styleKey === 'waiting';
-  const avatarPx = isVictory ? '80px' : isWaiting ? '24px' : '28px';
+  const avatarPx = isVictory ? '80px' : isPod ? '36px' : isWaiting ? '24px' : '28px';
   const node =
     type === 'avatar'
       ? bridge.createClientIframe('avatar', id, { width: avatarPx, height: avatarPx })
       : bridge.createClientIframe('name', id, {
-          fontSize: isTurn ? '18px' : isCorner || isWaiting ? '12px' : '13px',
-          fontWeight: isTurn || isCorner ? '700' : '600',
+          fontSize: isTurn ? '18px' : isCorner || isWaiting || isPod ? '12px' : '13px',
+          fontWeight: isTurn || isCorner || isPod ? '700' : '600',
           color,
-          lineHeight: isTurn ? '24px' : isCorner || isWaiting ? '16px' : '20px',
+          lineHeight: isTurn ? '24px' : isCorner || isWaiting || isPod ? '16px' : '20px',
           whiteSpace: 'nowrap',
           overflow: 'hidden',
           textOverflow: 'ellipsis',
-          maxWidth: isTurn ? '190px' : isCorner ? '96px' : isWaiting ? '110px' : '140px',
+          maxWidth: isTurn ? '190px' : isCorner || isPod ? '96px' : isWaiting ? '110px' : '140px',
         });
   iframeCache.set(cacheKey, node);
   return node;
@@ -2994,6 +3016,311 @@ function finishedLabel(rankIdx) {
   return isOpenRush ? 'Done' : `#${rankIdx + 1}`;
 }
 
+const YARD_CENTERS = {
+  ruby: [3, 3],
+  emerald: [12, 3],
+  saffron: [12, 12],
+  sapphire: [3, 12],
+};
+const cornerPodRefs = new Map();
+
+function getRotatedCorner(color) {
+  const [x, y] = YARD_CENTERS[color];
+  const r = ((app.boardRotation % 4) + 4) % 4;
+  let rx = x;
+  let ry = y;
+  if (r === 1) {
+    rx = 15 - y;
+    ry = x;
+  } else if (r === 2) {
+    rx = 15 - x;
+    ry = 15 - y;
+  } else if (r === 3) {
+    rx = y;
+    ry = 15 - x;
+  }
+  return { isLeft: rx < 7.5, isTop: ry < 7.5 };
+}
+
+function makePodSpacer() {
+  const spacer = document.createElement('div');
+  spacer.className = 'corner-pod-spacer';
+  spacer.setAttribute('aria-hidden', 'true');
+  return spacer;
+}
+
+function renderCornerPods() {
+  const isPodsMode = app.state.phase === 'playing' && !(app.mode === 'f4t' && app.ownerMissing);
+  if (!dom.boardPodsTop || !dom.boardPodsBottom) return;
+  if (!isPodsMode) {
+    dom.boardPodsTop.hidden = true;
+    dom.boardPodsBottom.hidden = true;
+    if (dom.btnRoll && dom.diceZone && dom.btnRoll.parentElement !== dom.diceZone) {
+      dom.diceZone.appendChild(dom.btnRoll);
+    }
+    for (const ref of cornerPodRefs.values()) {
+      ref.timerTrack.hidden = true;
+    }
+    return;
+  }
+
+  dom.boardPodsTop.hidden = false;
+  dom.boardPodsBottom.hidden = false;
+
+  const active = activeSeatColors(app.state);
+  const presentIds = getPresentParticipantIds();
+  const totalTokens = getFormatTokenCount(app.state);
+  const isViewerSeated =
+    app.mode === 'f4t' &&
+    COLORS.some((c) => app.state.seats[c].type === 'human' && app.state.seats[c].ownerId === app.me.id);
+
+  const slots = { tl: null, tr: null, bl: null, br: null };
+  const activeSet = new Set(active);
+  for (const [color, ref] of [...cornerPodRefs.entries()]) {
+    if (!activeSet.has(color)) {
+      ref.pod.remove();
+      cornerPodRefs.delete(color);
+    }
+  }
+
+  for (const color of active) {
+    const seat = app.state.seats[color];
+    const meta = COLOR_META[color];
+    const { isLeft, isTop } = getRotatedCorner(color);
+    const slotKey = `${isTop ? 't' : 'b'}${isLeft ? 'l' : 'r'}`;
+    const isCurrent = app.state.currentColor === color;
+    const isMine = isCurrent && isLocalUsersTurn();
+    const isMe = app.mode === 'f4t' && seat.type === 'human' && seat.ownerId === app.me.id;
+    const isOffline = Boolean(seat.away);
+    const rankIdx = app.state.rankings.indexOf(color);
+    const homeCount = getFinishedTokenCount(app.state, color);
+    const showRemoveBtn =
+      app.mode === 'f4t' &&
+      isAuthority() &&
+      seat.type === 'human' &&
+      !isMe &&
+      rankIdx === -1 &&
+      (isOffline || (app.consecutiveTimeouts[color] || 0) >= 2);
+    const showLeaveBtn = rankIdx === -1 && isMe;
+    const canReclaim = seat.type === 'bot' && seat.replacedOwnerId === app.me.id;
+    const canTakeOver =
+      app.mode === 'f4t' &&
+      seat.type === 'bot' &&
+      !canReclaim &&
+      !isViewerSeated &&
+      (!seat.replacedOwnerId || !presentIds.has(seat.replacedOwnerId));
+    const isChamp = isSeatChampion(color);
+    const champStreak = isChamp ? app.champion.streak || 1 : 0;
+    const seatLabel = sanitizeSeatLabel(seat.label);
+    const identityKey = `${seat.type}:${seat.ownerId || ''}:${seat.replacedOwnerId || ''}:${seatLabel}:${app.mode}:${app.theme}:${isLeft ? 'L' : 'R'}:${isOffline ? 1 : 0}:${showRemoveBtn ? 1 : 0}:${showLeaveBtn ? 1 : 0}:${canReclaim ? 1 : 0}:${canTakeOver ? 1 : 0}:${isMe ? 1 : 0}:${isChamp ? champStreak : 0}`;
+
+    let ref = cornerPodRefs.get(color);
+    if (!ref || ref.pod.dataset.identity !== identityKey) {
+      if (ref) {
+        if (dom.btnRoll.parentElement === ref.dieSlot) {
+          dom.diceZone.appendChild(dom.btnRoll);
+        }
+        ref.pod.remove();
+      }
+      const pod = document.createElement('div');
+      pod.dataset.color = color;
+      pod.dataset.identity = identityKey;
+
+      const profile = document.createElement('div');
+      profile.className = 'pod-profile';
+
+      const avatarWrap = document.createElement('div');
+      avatarWrap.className = 'pod-avatar-wrap';
+      if (seat.type === 'human' && app.mode === 'f4t' && seat.ownerId) {
+        const avSlot = document.createElement('span');
+        avSlot.className = 'player-avatar-slot pod-avatar-slot';
+        avSlot.appendChild(getProfileElement('avatar', seat.ownerId, 'pod'));
+        avatarWrap.appendChild(avSlot);
+      } else {
+        const fallback = document.createElement('span');
+        fallback.className = `pod-avatar-fallback pod-avatar-fallback--${color}`;
+        fallback.setAttribute('aria-hidden', 'true');
+        const labelForInit = seatLabel || getSeatName(color);
+        fallback.textContent = seat.type === 'bot' ? 'BOT' : labelForInit.slice(0, 1).toUpperCase();
+        avatarWrap.appendChild(fallback);
+      }
+      if (isChamp) {
+        const crown = document.createElement('span');
+        crown.className = 'avatar-crown';
+        crown.setAttribute('aria-label', champStreak >= 2 ? `Champion, ${champStreak} wins in a row` : 'Reigning champion');
+        crown.innerHTML = CROWN_SVG;
+        avatarWrap.appendChild(crown);
+      }
+      profile.appendChild(avatarWrap);
+
+      const metaCol = document.createElement('div');
+      metaCol.className = 'pod-meta';
+
+      const nameWrap = document.createElement('div');
+      nameWrap.className = 'pod-name';
+      if (seat.type === 'human' && app.mode === 'f4t' && seat.ownerId && !seatLabel) {
+        const nm = document.createElement('span');
+        nm.className = 'player-name-slot pod-name-slot';
+        nm.appendChild(getProfileElement('name', seat.ownerId, 'pod'));
+        nameWrap.appendChild(nm);
+      } else {
+        const nm = document.createElement('span');
+        nm.className = 'pod-name-text';
+        nm.textContent = seatLabel || (seat.type === 'bot' ? `${meta.name} bot` : getSeatName(color));
+        nameWrap.appendChild(nm);
+      }
+      metaCol.appendChild(nameWrap);
+
+      const progress = document.createElement('div');
+      progress.className = 'pod-progress';
+      metaCol.appendChild(progress);
+
+      const badgesRow = document.createElement('div');
+      badgesRow.className = 'pod-badges';
+      if (isOffline) {
+        const offPill = document.createElement('span');
+        offPill.className = 'pod-badge pod-badge--away';
+        offPill.textContent = 'Away';
+        badgesRow.appendChild(offPill);
+      } else if (isMe) {
+        const youPill = document.createElement('span');
+        youPill.className = 'pod-badge pod-badge--you';
+        youPill.textContent = 'You';
+        badgesRow.appendChild(youPill);
+      }
+      if (showLeaveBtn) {
+        const leaveBtn = document.createElement('button');
+        leaveBtn.type = 'button';
+        leaveBtn.className = 'pod-action-btn';
+        leaveBtn.textContent = 'Leave';
+        leaveBtn.setAttribute('aria-label', `${getSeatName(color)} leave match`);
+        leaveBtn.addEventListener('click', () => {
+          app.pendingLeaveColor = color;
+          dom.leaveTitle.textContent = 'Leave this match?';
+          dom.leaveSub.textContent = app.state.rules?.teamMode
+            ? 'Your team forfeits and the opposing team wins right away.'
+            : 'Your pieces leave the board and you cannot rejoin this match.';
+          dom.leaveDialog.showModal();
+        });
+        badgesRow.appendChild(leaveBtn);
+      } else if (showRemoveBtn) {
+        const rmBtn = document.createElement('button');
+        rmBtn.type = 'button';
+        rmBtn.className = 'pod-action-btn pod-action-btn--danger';
+        rmBtn.textContent = 'Remove';
+        rmBtn.setAttribute('aria-label', `Remove ${getSeatName(color)} from the match`);
+        rmBtn.addEventListener('click', () => {
+          app.pendingRemoveColor = color;
+          dom.removeTitle.textContent = `Remove ${getSeatName(color)}?`;
+          dom.removeDialog.showModal();
+        });
+        badgesRow.appendChild(rmBtn);
+      } else if (canReclaim) {
+        const reclaimBtn = document.createElement('button');
+        reclaimBtn.type = 'button';
+        reclaimBtn.className = 'pod-action-btn';
+        reclaimBtn.textContent = 'Reclaim';
+        reclaimBtn.setAttribute('aria-label', `Reclaim ${getSeatName(color)} seat from bot`);
+        reclaimBtn.addEventListener('click', () => {
+          if (app.mode === 'f4t' && !isAuthority()) {
+            const ownerId = findOwnerId();
+            if (ownerId) bridge.sendTcp(ownerId, { type: 'RECLAIM_SEAT', color });
+          } else {
+            reclaimSeatFromBot(color, app.me.id);
+          }
+        });
+        badgesRow.appendChild(reclaimBtn);
+      } else if (canTakeOver) {
+        const takeBtn = document.createElement('button');
+        takeBtn.type = 'button';
+        takeBtn.className = 'pod-action-btn';
+        takeBtn.textContent = 'Play';
+        takeBtn.setAttribute('aria-label', `Take over ${getSeatName(color)} bot seat`);
+        takeBtn.addEventListener('click', () => {
+          if (app.mode === 'f4t' && !isAuthority()) {
+            const ownerId = findOwnerId();
+            if (ownerId) bridge.sendTcp(ownerId, { type: 'TAKE_OVER_BOT', color });
+          } else {
+            takeOverBotSeat(color, app.me.id);
+          }
+        });
+        badgesRow.appendChild(takeBtn);
+      }
+      if (badgesRow.children.length > 0) {
+        metaCol.appendChild(badgesRow);
+      }
+
+      profile.appendChild(metaCol);
+
+      const dieSlot = document.createElement('div');
+      dieSlot.className = 'pod-die-slot';
+
+      const timerTrack = document.createElement('div');
+      timerTrack.className = 'pod-timer-track';
+      timerTrack.hidden = true;
+      const timerFill = document.createElement('div');
+      timerFill.className = 'pod-timer-fill';
+      timerTrack.appendChild(timerFill);
+      const timerSec = document.createElement('span');
+      timerSec.className = 'pod-timer-sec';
+      timerTrack.appendChild(timerSec);
+
+      pod.appendChild(profile);
+      pod.appendChild(dieSlot);
+      pod.appendChild(timerTrack);
+
+      ref = { pod, dieSlot, progress, timerTrack, timerFill, timerSec };
+      cornerPodRefs.set(color, ref);
+    }
+
+    ref.pod.className = `corner-pod corner-pod--${color} corner-pod--${isLeft ? 'left' : 'right'}${isCurrent ? ' is-active' : ''}${isMine ? ' is-mine' : ''}${isOffline ? ' is-away' : ''}`;
+
+    const progKey = `${homeCount}:${totalTokens}:${rankIdx}`;
+    if (ref.progress.dataset.key !== progKey) {
+      ref.progress.dataset.key = progKey;
+      ref.progress.textContent = '';
+      if (rankIdx !== -1) {
+        const done = document.createElement('span');
+        done.className = 'pod-rank-tag';
+        done.textContent = `#${rankIdx + 1}`;
+        ref.progress.appendChild(done);
+      } else {
+        for (let i = 0; i < totalTokens; i += 1) {
+          const pip = document.createElement('span');
+          pip.className = `pod-pip${i < homeCount ? ' is-home' : ''}`;
+          ref.progress.appendChild(pip);
+        }
+      }
+    }
+
+    if (isCurrent) {
+      if (dom.btnRoll && dom.btnRoll.parentElement !== ref.dieSlot) {
+        ref.dieSlot.appendChild(dom.btnRoll);
+      }
+    } else if (ref.dieSlot.children.length > 0 && dom.btnRoll.parentElement === ref.dieSlot) {
+      dom.diceZone.appendChild(dom.btnRoll);
+    }
+
+    slots[slotKey] = ref.pod;
+  }
+
+  const syncRow = (rowEl, leftNode, rightNode) => {
+    const desired = [leftNode || makePodSpacer(), rightNode || makePodSpacer()];
+    const same =
+      rowEl.children.length === 2 &&
+      rowEl.children[0] === desired[0] &&
+      rowEl.children[1] === desired[1];
+    if (!same) {
+      rowEl.textContent = '';
+      rowEl.appendChild(desired[0]);
+      rowEl.appendChild(desired[1]);
+    }
+  };
+
+  syncRow(dom.boardPodsTop, slots.tl, slots.tr);
+  syncRow(dom.boardPodsBottom, slots.bl, slots.br);
+}
+
 function renderPlayersList() {
   const active = activeSeatColors(app.state);
   const presentIds = getPresentParticipantIds();
@@ -3529,9 +3856,13 @@ function renderAll() {
   dom.hostAwayNote.textContent = isActive
     ? 'The match is paused. It carries on from here when they reopen Ludo Pro.'
     : 'You can start once they reopen Ludo Pro.';
+  const isPodsMode = !isConnecting && !hostAway && app.state.phase === 'playing';
+  if (dom.appMain) {
+    dom.appMain.classList.toggle('is-pods-layout', isPodsMode);
+  }
   dom.lobbyPanel.hidden = isConnecting || !isLobby || hostAway;
   dom.turnPanel.hidden = isConnecting || !isActive || hostAway;
-  dom.playersPanel.hidden = isConnecting || !isActive;
+  dom.playersPanel.hidden = isConnecting || !isActive || isPodsMode;
   dom.btnLobby.hidden = isConnecting || !isActive || !isAuthority();
   dom.btnResync.hidden = isConnecting || app.mode !== 'f4t' || isAuthority();
 
@@ -3552,7 +3883,10 @@ function renderAll() {
       renderPlayersList();
       renderMoveLog();
     }
+    renderCornerPods();
     renderRoomRoster();
+  } else {
+    renderCornerPods();
   }
 
   const legalMoves =

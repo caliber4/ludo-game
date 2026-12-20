@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
     <title>Ludo Pro for Free4Talk</title>
-    <link rel="icon" type="image/png" href="./icon.png?v=20261220zu" />
-    <link rel="stylesheet" href="./styles.css?v=20261220zu" />
+    <link rel="icon" type="image/png" href="./icon.png?v=20261220zv" />
+    <link rel="stylesheet" href="./styles.css?v=20261220zv" />
   </head>
   <body>
     <a class="skip-link" href="#board-heading">Skip to board</a>
@@ -98,11 +98,13 @@
       <main class="app-main" id="app-main">
         <section class="board-arena" aria-labelledby="board-heading">
           <h2 id="board-heading" class="sr-only">Game board</h2>
+          <div class="board-pods board-pods--top" id="board-pods-top" hidden aria-label="Top players"></div>
           <div class="board-fit">
             <div class="board-frame">
               <div class="board-inner" id="board-mount"></div>
             </div>
           </div>
+          <div class="board-pods board-pods--bottom" id="board-pods-bottom" hidden aria-label="Bottom players"></div>
         </section>
 
         <aside class="table-rail" id="table-rail" aria-label="Turn controls and players">
@@ -521,6 +523,6 @@
 
     <div class="sr-only" id="live-announcer" aria-live="polite" aria-atomic="true"></div>
 
-    <script type="module" src="./js/app.js?v=20261220zu"></script>
+    <script type="module" src="./js/app.js?v=20261220zv"></script>
   </body>
 </html>

@@ -196,7 +196,9 @@ test('Solo host can tap Play with bot to start a match immediately', async () =>
     assert.equal(app.el('btn-start').disabled, true);
     app.el('btn-quick-bot').click();
     assert.equal(app.el('lobby-panel').hidden, true);
-    assert.equal(app.el('players-panel').hidden, false);
+    assert.equal(app.el('players-panel').hidden, true);
+    assert.equal(app.el('board-pods-top').hidden, false);
+    assert.equal(app.el('board-pods-bottom').hidden, false);
     assert.equal(app.el('turn-panel').hidden, false);
     // Add a watcher so broadcastState emits a STATE_SYNC we can inspect.
     app.participants('host', 'watcher');
