@@ -22,12 +22,12 @@ Pure deterministic state engine (`2722` lines, zero DOM dependencies). All expor
 ## 2. Constants & Rules Schema (`L163-226`)
 
 - `DICE_MODES`: `['lively', 'bag', 'fair', 'director']`. The app always uses `lively`.
-- `MATCH_FORMATS`: `['classic', 'open', 'sprint', 'rush']` (`Classic`, `Fast start`, `Sprint`, `5-minute`).
+- `MATCH_FORMATS`: `['classic', 'open', 'sprint', 'rush']` (`Full game`, `Fast start`, `Sprint`, `5-minute`).
 - `BOT_STYLES`: `['hunter', 'sprinter', 'guardian']` (`DEFAULT_BOT_STYLE_BY_COLOR`: ruby/emerald=`hunter`, saffron=`sprinter`, sapphire=`guardian`).
 - `RUSH_DURATION_SEC = 300`, `MAX_CHARGE = 3`.
 - `TEAM_PARTNER`: `{ ruby: 'saffron', saffron: 'ruby', emerald: 'sapphire', sapphire: 'emerald' }`.
 - `DEFAULT_RULES` (`L187-205`):
-  `tripleSixForfeit: true`, `autoMoveSingle: true`, `captureBonus: true`, `finishBonus: true`, `turnTimerSec: 20` (`0|10|15|20|30`), `diceMode: 'lively'`, `matchFormat: 'classic'`, `captureToHome: false`, `chargeEnabled: false`, `blockadeEnabled: false`, `firstWinnerEnds: false`, `teamMode: false`, `seatsLocked: false`, `allowBots: false`, `bountyEnabled: false`, `mysteryTilesEnabled: false`, `greedPenaltyEnabled: false`.
+  `tripleSixForfeit: true`, `autoMoveSingle: true`, `captureBonus: true`, `finishBonus: true`, `turnTimerSec: 20` (`0|10|15|20|30`), `diceMode: 'lively'`, `matchFormat: 'sprint'`, `captureToHome: false`, `chargeEnabled: false`, `blockadeEnabled: false`, `firstWinnerEnds: false`, `teamMode: false`, `seatsLocked: false`, `allowBots: false`, `bountyEnabled: false`, `mysteryTilesEnabled: false`, `greedPenaltyEnabled: false`.
 
 ## 3. State Schema (`createLobbyState`, `L588-620`)
 

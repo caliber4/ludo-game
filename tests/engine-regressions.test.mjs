@@ -25,7 +25,7 @@ function match(rules = {}, { seats = 2, tokens = {}, mysteryAt = null } = {}) {
 const play = (state, die, token = 0, rng = null) => applyMove(applyRoll(state, die).state, token, rng);
 
 test('2v2 names the team that finished, even when an opponent finished first', () => {
-  const s = match({ teamMode: true }, {
+  const s = match({ matchFormat: 'classic', teamMode: true }, {
     seats: 4, tokens: { emerald: [F, F, F, F], ruby: [F, F, F, F], saffron: [F, F, F, 55] },
   });
   s.rankings = ['emerald', 'ruby'];

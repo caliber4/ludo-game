@@ -78,6 +78,7 @@ function testBoardGeometry() {
 
 function testStartAndTurnRotation() {
   let state = createLobbyState('p1');
+  state.rules.matchFormat = 'classic';
   state.seats.emerald.type = 'human';
   state.seats.emerald.ownerId = 'p2';
   const started = startGame(state);
@@ -149,6 +150,7 @@ function testTripleSixForfeit() {
 
 function testExactHomeAndWinCondition() {
   let state = createLobbyState('p1');
+  state.rules.matchFormat = 'classic';
   state = startGame(state).state;
   state.tokens.ruby = [FINISH_POS, FINISH_POS, FINISH_POS, 54];
   state.currentColor = 'ruby';
@@ -430,6 +432,7 @@ function testSmartBotTacticsAndBenchmark() {
   for (let g = 0; g < games; g += 1) {
     const smartColor = g % 2 === 0 ? 'ruby' : 'saffron';
     let s = createLobbyState('p1');
+    s.rules.matchFormat = 'classic';
     s.rules.diceMode = 'fair';
     s.rules.blockadeEnabled = g % 3 === 0;
     s.seats.ruby.type = 'bot';
@@ -466,6 +469,7 @@ function testSmartBotTacticsAndBenchmark() {
   for (let g = 0; g < 200; g += 1) {
     const smartColor = g % 2 === 0 ? 'ruby' : 'saffron';
     let s = createLobbyState('p1');
+    s.rules.matchFormat = 'classic';
     s.rules.diceMode = 'fair';
     s.seats.ruby.type = 'bot';
     s.seats.saffron.type = 'bot';
@@ -493,6 +497,7 @@ function testSmartBotTacticsAndBenchmark() {
   for (let g = 0; g < 200; g += 1) {
     const smartColor = COLORS[g % 4];
     let s = createLobbyState('p1');
+    s.rules.matchFormat = 'classic';
     s.rules.diceMode = 'bag';
     COLORS.forEach((c) => {
       s.seats[c].type = 'bot';
@@ -523,6 +528,7 @@ function testSmartBotTacticsAndBenchmark() {
   const styleGames = 150;
   for (let g = 0; g < styleGames; g += 1) {
     let s = createLobbyState('p1');
+    s.rules.matchFormat = 'classic';
     s.rules.diceMode = 'bag';
     s.rules.blockadeEnabled = true;
     const seats = ['ruby', 'emerald', 'saffron'];
@@ -733,6 +739,7 @@ function testRegressionFixes() {
   // 5. Team 2v2 mode & First-winner-ends rule.
   {
     let s = createLobbyState('p1');
+    s.rules.matchFormat = 'classic';
     s.rules.teamMode = true;
     const bad = startGame(s);
     assert.ok(bad.error, 'Team 2v2 must require all 4 seats active');
@@ -761,6 +768,7 @@ function testRegressionFixes() {
 
     // First-winner-ends finishes 4-player match immediately when 1st player finishes.
     let q = createLobbyState('p1');
+    q.rules.matchFormat = 'classic';
     for (const c of COLORS) q.seats[c].type = 'bot';
     q.rules.firstWinnerEnds = true;
     q = startGame(q).state;
@@ -844,6 +852,7 @@ function testRegressionFixes() {
     assert.equal(stakes.preyTokens[0].nearestDie, 4);
 
     let t = createLobbyState('p1');
+    t.rules.matchFormat = 'classic';
     for (const c of COLORS) t.seats[c].type = 'bot';
     t.rules.teamMode = true;
     t.rules.firstWinnerEnds = true;

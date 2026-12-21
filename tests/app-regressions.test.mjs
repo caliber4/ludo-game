@@ -209,3 +209,33 @@ test('Solo host can tap Play with bot to start a match immediately', async () =>
     app.stop();
   }
 });
+
+test('Match players dialog lists spectators and room roster marks Playing vs Watching', async () => {
+  const app = await loadHost(match({ rules: { allowBots: true } }));
+  try {
+    // Initially only host + guest are present and seated -> 0 watching.
+    app.participants('host', 'guest');
+    app.el('btn-lobby').click();
+    assert.equal(app.el('confirm-lobby-watchers').hidden, false);
+    assert.equal(app.el('confirm-lobby-watchers-count').textContent, '0');
+    assert.equal(app.el('confirm-lobby-watchers-empty').hidden, false);
+    assert.equal(app.el('confirm-lobby-watchers-list').children.length, 0);
+
+    // An unseated watcher joins and the guest hands their seat to a bot -> 2 watching.
+    app.participants('host', 'guest', 'watcher');
+    app.message('guest', { type: 'HAND_TO_BOT', color: 'saffron' });
+    assert.ok(await until(() => app.el('confirm-lobby-watchers-count').textContent === '2'));
+    assert.equal(app.el('confirm-lobby-watchers-empty').hidden, true);
+    assert.equal(app.el('confirm-lobby-watchers-list').children.length, 2);
+
+    const watcherRows = app.el('confirm-lobby-watchers-list').children;
+    const guestMeta = watcherRows.map((row) => row.children.map((c) => c.textContent).join(' ')).join(' | ');
+    assert.ok(guestMeta.includes('Bot playing'), `Expected Bot playing status in watchers list, got: ${guestMeta}`);
+
+    const rosterTags = app.el('room-roster-list').children.map((li) => li.children[2]?.textContent || '');
+    assert.ok(rosterTags.some((t) => t.includes('Host') && t.includes('Playing')), `Expected Host · Playing, got: ${rosterTags}`);
+    assert.equal(rosterTags.filter((t) => t === 'Watching').length, 2);
+  } finally {
+    app.stop();
+  }
+});

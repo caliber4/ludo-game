@@ -10,6 +10,7 @@ const Y = -1;
 /** A match with Red to roll. Board squares: a Yellow piece at 30 sits 3 ahead of a Red piece at 1. */
 function setup({ seats = 2, rules = {}, tokens = {}, rollCount, story = {}, director = {}, telemetry = {}, ...state } = {}) {
   const lobby = createLobbyState('p1');
+  lobby.rules.matchFormat = 'classic';
   if (seats === 4) for (const c of COLORS) lobby.seats[c].type = 'human';
   Object.assign(lobby.rules, rules);
   const started = startGame(lobby, () => 0.4);

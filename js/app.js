@@ -29,11 +29,11 @@ import {
   removePlayer,
   chooseBotMove,
   activeSeatColors,
-} from './ludo-engine.js?v=20261222d';
-import { createBoardRenderer } from './ui-board.js?v=20261222d';
-import { createFree4TalkBridge, ROLE, DISPLAY_MODE } from './free4talk.js?v=20261222d';
-import { createSoundEngine } from './sound.js?v=20261222d';
-import { createDiceRenderer } from './dice-canvas.js?v=20261222d';
+} from './ludo-engine.js?v=20261222h';
+import { createBoardRenderer } from './ui-board.js?v=20261222h';
+import { createFree4TalkBridge, ROLE, DISPLAY_MODE } from './free4talk.js?v=20261222h';
+import { createSoundEngine } from './sound.js?v=20261222h';
+import { createDiceRenderer } from './dice-canvas.js?v=20261222h';
 
 const STORAGE_THEME = 'royal_ludo_theme';
 const STORAGE_MUTED = 'royal_ludo_muted';
@@ -264,6 +264,10 @@ const dom = {
   confirmLobbyTitle: document.getElementById('confirm-lobby-title'),
   confirmLobbySub: document.getElementById('confirm-lobby-sub'),
   confirmLobbyPlayers: document.getElementById('confirm-lobby-players'),
+  confirmLobbyWatchers: document.getElementById('confirm-lobby-watchers'),
+  confirmLobbyWatchersCount: document.getElementById('confirm-lobby-watchers-count'),
+  confirmLobbyWatchersEmpty: document.getElementById('confirm-lobby-watchers-empty'),
+  confirmLobbyWatchersList: document.getElementById('confirm-lobby-watchers-list'),
   btnConfirmLobbyYes: document.getElementById('btn-confirm-lobby-yes'),
   btnConfirmLobbyNo: document.getElementById('btn-confirm-lobby-no'),
   formatNote: document.getElementById('format-note'),
@@ -515,7 +519,7 @@ function renderSettingsDialog() {
   if (isActive) {
     const r = app.state.rules;
     const parts = [
-      FORMAT_NOTES[r.matchFormat] || FORMAT_NOTES.classic,
+      FORMAT_NOTES[r.matchFormat] || FORMAT_NOTES.sprint,
       r.turnTimerSec > 0 ? `${r.turnTimerSec} seconds per turn.` : 'No turn timer.',
     ];
     if (r.captureToHome) parts.push('Capture a piece before going home.');
@@ -2446,7 +2450,7 @@ function applyPlayerCountPreset(count) {
 
 const FORMAT_NOTES = {
   classic: 'Bring all 4 pieces home. Roll a 6 to leave the yard.',
-  open: 'Like Classic, but one piece starts on the track.',
+  open: 'Like Full game, but one piece starts on the track.',
   sprint: 'A shorter game with 2 pieces each.',
   rush: 'Score points for 5 minutes. Highest score wins.',
 };
@@ -2466,6 +2470,24 @@ function getUnseatedParticipants() {
     }
   }
   return app.participants.filter((p) => p && typeof p.id === 'string' && !seated.has(p.id));
+}
+
+function getSpectatorParticipants() {
+  if (app.mode !== 'f4t') return [];
+  const active = activeSeatColors(app.state);
+  const seated = new Set();
+  const botReplaced = new Set();
+  for (const c of active) {
+    const seat = app.state.seats[c];
+    if (seat.type === 'human' && seat.ownerId) {
+      seated.add(seat.ownerId);
+    } else if (seat.type === 'bot' && seat.replacedOwnerId) {
+      botReplaced.add(seat.replacedOwnerId);
+    }
+  }
+  return app.participants
+    .filter((p) => p && typeof p.id === 'string' && !seated.has(p.id))
+    .map((p) => ({ ...p, replacedByBot: botReplaced.has(p.id) }));
 }
 
 function seatParticipant(pid) {
@@ -2519,7 +2541,7 @@ function renderLobbyPanel() {
     btn.classList.toggle('is-active', isSel);
     btn.setAttribute('aria-pressed', String(isSel));
   }
-  const currentFmt = app.state.rules.matchFormat || 'classic';
+  const currentFmt = app.state.rules.matchFormat || DEFAULT_RULES.matchFormat;
   for (const btn of dom.formatPresetRow?.querySelectorAll?.('button[data-format]') || []) {
     const isSel = btn.dataset.format === currentFmt;
     btn.classList.toggle('is-active', isSel);
@@ -3563,8 +3585,24 @@ function renderRoomRoster() {
     if (!activeIds.has(pid)) li.remove();
   }
 
+  const isMatchActive = app.state.phase === 'playing' || app.state.phase === 'finished';
+  const seatedIds = new Set(
+    activeSeatColors(app.state)
+      .map((c) => app.state.seats[c])
+      .filter((seat) => seat.type === 'human' && seat.ownerId)
+      .map((seat) => seat.ownerId)
+  );
+
   for (const p of app.participants) {
-    const identityKey = `${p.id}:${p.role}:${app.theme}`;
+    const statusLabel = isMatchActive
+      ? seatedIds.has(p.id)
+        ? 'Playing'
+        : 'Watching'
+      : p.role === ROLE.OWNER
+        ? 'Host'
+        : 'Guest';
+    const roleLabel = p.role === ROLE.OWNER && isMatchActive ? `Host · ${statusLabel}` : statusLabel;
+    const identityKey = `${p.id}:${roleLabel}:${app.theme}`;
     let li = existing.get(p.id);
     if (!li || li.dataset.identity !== identityKey) {
       if (li) li.remove();
@@ -3580,7 +3618,7 @@ function renderRoomRoster() {
       nm.appendChild(getProfileElement('name', p.id, 'roster'));
       const roleTag = document.createElement('span');
       roleTag.className = 'player-role-tag';
-      roleTag.textContent = p.role === ROLE.OWNER ? 'Host' : 'Guest';
+      roleTag.textContent = roleLabel;
       li.appendChild(av);
       li.appendChild(nm);
       li.appendChild(roleTag);
@@ -3834,7 +3872,7 @@ function renderAll() {
   dom.btnResync.hidden = isConnecting || app.mode !== 'f4t' || isAuthority();
 
   if (isActive && !isConnecting) {
-    const labels = { open: 'Fast start', sprint: 'Sprint', rush: '5 minutes' };
+    const labels = { classic: 'Full game', open: 'Fast start', rush: '5 minutes' };
     const parts = [labels[app.state.rules.matchFormat], app.state.rules.teamMode ? 'Teams' : ''].filter(Boolean);
     dom.matchModeBadge.textContent = parts.join(', ');
     dom.matchModeBadge.hidden = parts.length === 0;
@@ -4272,6 +4310,55 @@ function renderLobbyDialogPlayers() {
       li.appendChild(actions);
     }
     dom.confirmLobbyPlayers.appendChild(li);
+  }
+
+  if (dom.confirmLobbyWatchers) {
+    const showWatchers = app.mode === 'f4t';
+    dom.confirmLobbyWatchers.hidden = !showWatchers;
+    if (showWatchers) {
+      const watchers = getSpectatorParticipants();
+      if (dom.confirmLobbyWatchersCount) {
+        dom.confirmLobbyWatchersCount.textContent = String(watchers.length);
+      }
+      if (dom.confirmLobbyWatchersEmpty) {
+        dom.confirmLobbyWatchersEmpty.hidden = watchers.length > 0;
+      }
+      if (dom.confirmLobbyWatchersList) {
+        const watchKey = `${app.theme}:${watchers.map((p) => `${p.id}:${p.role}:${p.replacedByBot ? 1 : 0}`).join(',')}`;
+        if (dom.confirmLobbyWatchersList.dataset?.identity !== watchKey) {
+          dom.confirmLobbyWatchersList.innerHTML = '';
+          if (dom.confirmLobbyWatchersList.dataset) {
+            dom.confirmLobbyWatchersList.dataset.identity = watchKey;
+          }
+          for (const p of watchers) {
+            const wli = document.createElement('li');
+            wli.className = 'lobby-watcher-row';
+            const av = document.createElement('span');
+            av.className = 'player-avatar-slot';
+            av.appendChild(getProfileElement('avatar', p.id, 'watcher'));
+            const nm = document.createElement('span');
+            nm.className = 'player-name-slot lobby-watcher-name';
+            nm.appendChild(getProfileElement('name', p.id, 'watcher'));
+            const metaParts = [];
+            if (p.id === app.me.id) metaParts.push('You');
+            if (p.role === ROLE.OWNER) metaParts.push('Host');
+            if (p.replacedByBot) metaParts.push('Bot playing');
+            if (metaParts.length > 0) {
+              const meta = document.createElement('span');
+              meta.className = 'lobby-watcher-meta';
+              meta.textContent = metaParts.join(' · ');
+              wli.appendChild(av);
+              wli.appendChild(nm);
+              wli.appendChild(meta);
+            } else {
+              wli.appendChild(av);
+              wli.appendChild(nm);
+            }
+            dom.confirmLobbyWatchersList.appendChild(wli);
+          }
+        }
+      }
+    }
   }
 }
 

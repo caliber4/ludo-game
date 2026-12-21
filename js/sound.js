@@ -6,7 +6,7 @@
  */
 
 const CLIP_FILES = {
-  diceThrow1: './assets/sounds/dice-throw-1.mp3?v=20261222d',
+  diceThrow1: './assets/sounds/dice-throw-1.mp3?v=20261222f',
   chipLay1: './assets/sounds/chip-lay-1.mp3',
   chipsCollide: './assets/sounds/chips-collide.mp3?v=20261220zu',
   sixChime: './assets/sounds/six-chime.mp3',

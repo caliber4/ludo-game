@@ -20,7 +20,7 @@ import {
   getRollStakes,
   isHomeUnlocked,
   isTokenShielded,
-} from './ludo-engine.js?v=20261222d';
+} from './ludo-engine.js?v=20261222h';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -332,7 +332,7 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
         'stroke-width': 0.085,
       }, g);
 
-      const pin = el('g', {}, g);
+      const pin = el('g', { class: 'board-token-pin' }, g);
       el('ellipse', {
         cx: 0,
         cy: 0.16,
@@ -495,6 +495,9 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
 
   const triggerShake = (level = 1) => {
     if (isReducedMotion()) return;
+    for (const n of tokenNodes.values()) {
+      n.classList.remove('is-legal', 'is-crowded-idle');
+    }
     const frame = container.closest('.board-frame');
     if (!frame) return;
     if (shakeTimer !== null) {
@@ -608,7 +611,7 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
     }, 2400);
   };
 
-  const computeCellStacks = (state) => {
+  const computeCellStacks = (state, legalKeys = null) => {
     const groups = new Map();
     const sameColorStacks = new Map();
     const limit = getFormatTokenCount(state);
@@ -635,16 +638,28 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
     const layout = new Map();
     for (const items of groups.values()) {
       const n = items.length;
+      if (n >= 2 && legalKeys && legalKeys.size > 0) {
+        items.sort((a, b) => {
+          const al = legalKeys.has(`${a.color}-${a.tokenIndex}`) ? 1 : 0;
+          const bl = legalKeys.has(`${b.color}-${b.tokenIndex}`) ? 1 : 0;
+          return al - bl;
+        });
+      }
+      const legalInCell = legalKeys
+        ? items.reduce((acc, it) => acc + (legalKeys.has(`${it.color}-${it.tokenIndex}`) ? 1 : 0), 0)
+        : 0;
       items.forEach((item, idx) => {
         let dx = 0;
         let dy = 0;
         let scale = 0.96;
         if (n === 2) {
-          dx = idx === 0 ? -0.24 : 0.24;
-          dy = idx === 0 ? 0.02 : 0.06;
+          dx = idx === 0 ? -0.22 : 0.22;
+          dy = idx === 0 ? -0.14 : 0.16;
           scale = 0.64;
         } else if (n === 3) {
-          const offsets = [[-0.25, 0.22], [0.25, 0.22], [0, -0.22]];
+          const offsets = legalInCell >= 2
+            ? [[0, -0.22], [-0.27, 0.16], [0.27, 0.16]]
+            : [[-0.26, -0.16], [0.26, -0.16], [0, 0.22]];
           [dx, dy] = offsets[idx];
           scale = 0.56;
         } else if (n === 4) {
@@ -774,7 +789,7 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
     previewLayer.innerHTML = '';
   };
 
-  const renderLegalTargets = (state, legalMoves, canInteract, showFirstMoveCoach = false) => {
+  const renderLegalTargets = (state, legalMoves, canInteract, showFirstMoveCoach = false, visualOffsets = currentScaleOffsets) => {
     highlightLayer.innerHTML = '';
     previewLayer.innerHTML = '';
     overlay.innerHTML = '';
@@ -801,7 +816,7 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
       const defaultOff = pos < 0
         ? { dx: 0, dy: 0.16, scale: 0.84, cellCount: 1 }
         : { dx: 0, dy: 0, scale: 0.96, cellCount: 1 };
-      const off = currentScaleOffsets.get(key) || defaultOff;
+      const off = visualOffsets.get(key) || currentScaleOffsets.get(key) || defaultOff;
       const x = bx + off.dx;
       const y = by + off.dy;
 
@@ -809,19 +824,33 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
       const sharedLegal = legalByCell.get(cellKey) || [move];
       const isCrowded = (off.cellCount || 1) >= 2;
       const hitX = x;
-      const hitY = y - (isCrowded ? 0.12 * off.scale : 0.18);
+      const hitY = y - (isCrowded ? 0.22 * off.scale : 0.2 * off.scale);
+      const ringY = y + 0.06 * off.scale;
+      const ringR = isCrowded ? 0.5 * off.scale + 0.075 : 0.48 * off.scale + 0.065;
       if (showFirstMoveCoach) {
-        coachSpots.push({ x, y: y - 0.12, r: isCrowded ? 0.54 : 0.72 });
+        coachSpots.push({ x, y: ringY - 0.12, r: isCrowded ? 0.56 : 0.72 });
       }
 
       el('circle', {
         cx: x,
-        cy: y + (isCrowded ? 0.03 : 0.06),
-        r: isCrowded ? 0.36 * off.scale + 0.025 : 0.48 * off.scale + 0.05,
+        cy: ringY,
+        r: ringR,
+        fill: pal.fill,
+        'fill-opacity': isCrowded ? 0.3 : 0.16,
+        stroke: '#FFFFFF',
+        'stroke-width': isCrowded ? 0.13 : 0.115,
+        'stroke-opacity': 0.98,
+        class: 'legal-halo',
+      }, highlightLayer);
+
+      el('circle', {
+        cx: x,
+        cy: ringY,
+        r: ringR,
         fill: 'none',
         stroke: '#16202E',
-        'stroke-width': isCrowded ? 0.042 : 0.06,
-        'stroke-dasharray': isCrowded ? '0.11 0.07' : '0.18 0.09',
+        'stroke-width': isCrowded ? 0.072 : 0.065,
+        'stroke-dasharray': isCrowded ? '0.14 0.08' : '0.18 0.09',
         class: 'legal-ring',
       }, highlightLayer);
 
@@ -1211,9 +1240,14 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
   };
 
   const render = (state, legalMoves = [], canInteract = false, renderOpts = {}) => {
-    const { layout, colorStacks } = computeCellStacks(state);
+    const showLegalEmphasis = Boolean(canInteract && legalMoves.length > 0 && !animating);
+    const legalKeys = new Set(
+      showLegalEmphasis ? legalMoves.map((m) => `${state.currentColor}-${m.tokenIndex}`) : []
+    );
+    const { layout, colorStacks } = computeCellStacks(state, legalKeys);
     currentScaleOffsets = layout;
     const limit = getFormatTokenCount(state);
+    const visualOffsets = new Map();
 
     const entries = [];
     for (const color of COLORS) {
@@ -1224,23 +1258,48 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
         const pos = state.tokens[color][i];
         const [bx, by] = rot(...getTokenGridCoords(color, i, pos));
         const defaultOff = pos < 0
-          ? { dx: 0, dy: 0.16, scale: 0.84 }
-          : { dx: 0, dy: 0, scale: pos === FINISH_POS ? 0.64 : 0.96 };
+          ? { dx: 0, dy: 0.16, scale: 0.84, cellCount: 1 }
+          : { dx: 0, dy: 0, scale: pos === FINISH_POS ? 0.64 : 0.96, cellCount: 1 };
         const off = currentScaleOffsets.get(key) || defaultOff;
-        entries.push({ key, seatActive, activeInFormat, x: bx + off.dx, y: by + off.dy, scale: off.scale });
+        const isLegal = showLegalEmphasis && legalKeys.has(key);
+        const isCrowded = (off.cellCount || 1) >= 2;
+        const isCrowdedIdle = showLegalEmphasis && isCrowded && !isLegal;
+        let effectiveScale = off.scale;
+        if (isCrowded && showLegalEmphasis) {
+          effectiveScale = isLegal ? Math.min(0.86, off.scale * 1.14) : off.scale * 0.84;
+        }
+        visualOffsets.set(key, { ...off, scale: effectiveScale });
+        entries.push({
+          key,
+          seatActive,
+          activeInFormat,
+          isLegal,
+          isCrowdedIdle,
+          x: bx + off.dx,
+          y: by + off.dy,
+          scale: effectiveScale,
+        });
       }
     }
-    entries.sort((a, b) => a.y - b.y);
+    // Paint idle pins first and legal movable pins cleanly on top, ordered back-to-front within each group.
+    entries.sort((a, b) => (a.isLegal !== b.isLegal ? (a.isLegal ? 1 : -1) : a.y - b.y));
 
     for (const item of entries) {
       const node = tokenNodes.get(item.key);
       if (!node) continue;
       if (!item.activeInFormat || (!item.seatActive && state.phase !== 'lobby')) {
         node.style.display = 'none';
+        node.classList.remove('is-legal', 'is-crowded-idle');
         continue;
       }
       node.style.display = '';
-      node.style.opacity = item.seatActive ? '1' : '0.68';
+      node.classList.toggle('is-legal', item.isLegal);
+      node.classList.toggle('is-crowded-idle', item.isCrowdedIdle);
+      node.style.opacity = !item.seatActive
+        ? '0.68'
+        : item.isCrowdedIdle
+          ? '0.58'
+          : '1';
       if (!animating) {
         setTransform(node, item.x, item.y, item.scale, item.scale);
         tokensLayer.appendChild(node);
@@ -1249,7 +1308,7 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
 
     renderLastMove(state);
     renderStakesAndShields(state, colorStacks);
-    renderLegalTargets(state, legalMoves, canInteract, Boolean(renderOpts.showFirstMoveCoach));
+    renderLegalTargets(state, legalMoves, canInteract, Boolean(renderOpts.showFirstMoveCoach), visualOffsets);
     renderCornerHud(state, Boolean(renderOpts.canRoll));
   };
 
@@ -1314,6 +1373,9 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
     if (confettiTimer !== null) {
       window.clearTimeout(confettiTimer);
       confettiTimer = null;
+    }
+    for (const n of tokenNodes.values()) {
+      n.classList.remove('is-legal', 'is-crowded-idle');
     }
     const frame = container.closest('.board-frame');
     if (frame) frame.classList.remove('is-shaking');
@@ -1383,6 +1445,9 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
 
     const myToken = ++animToken;
     animating = true;
+    for (const n of tokenNodes.values()) {
+      n.classList.remove('is-legal', 'is-crowded-idle');
+    }
     try {
       overlay.innerHTML = '';
       highlightLayer.innerHTML = '';

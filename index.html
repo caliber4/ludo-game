@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
     <title>Ludo Pro for Free4Talk</title>
-    <link rel="icon" type="image/png" href="./icon.png?v=20261222d" />
-    <link rel="stylesheet" href="./styles.css?v=20261222d" />
+    <link rel="icon" type="image/png" href="./icon.png?v=20261222h" />
+    <link rel="stylesheet" href="./styles.css?v=20261222h" />
   </head>
   <body>
     <a class="skip-link" href="#board-heading">Skip to board</a>
@@ -223,9 +223,9 @@
               <div class="setup-group" id="format-presets-group">
                 <span class="setup-group-label">Game</span>
                 <div class="preset-row preset-row--four segmented-row" id="format-preset-row" role="group" aria-label="Match format">
-                  <button type="button" class="preset-btn" data-format="classic" aria-pressed="true">Classic</button>
+                  <button type="button" class="preset-btn" data-format="classic" aria-pressed="false">Full game</button>
                   <button type="button" class="preset-btn" data-format="open" aria-pressed="false">Fast start</button>
-                  <button type="button" class="preset-btn" data-format="sprint" aria-pressed="false">Sprint</button>
+                  <button type="button" class="preset-btn" data-format="sprint" aria-pressed="true">Sprint</button>
                   <button type="button" class="preset-btn" data-format="rush" aria-pressed="false">5 minutes</button>
                 </div>
                 <p class="panel-note" id="format-note"></p>
@@ -387,7 +387,7 @@
 
         <h3 class="dialog-subhead">Game modes</h3>
         <div class="rules-modes-grid">
-          <div class="rules-mode-item"><strong>Classic</strong><span>4 pieces each</span></div>
+          <div class="rules-mode-item"><strong>Full game</strong><span>4 pieces each</span></div>
           <div class="rules-mode-item"><strong>Fast start</strong><span>1 piece starts on track</span></div>
           <div class="rules-mode-item"><strong>Sprint</strong><span>2 pieces each</span></div>
           <div class="rules-mode-item"><strong>5 minutes</strong><span>Most points wins (2x in last minute)</span></div>
@@ -515,6 +515,14 @@
         <h2 class="dialog-title" id="confirm-lobby-title">Match players</h2>
         <p class="dialog-sub" id="confirm-lobby-sub">Kick players or leave the match. Ending sends everyone back to the lobby.</p>
         <ul class="lobby-dialog-players" id="confirm-lobby-players"></ul>
+        <div class="lobby-watchers" id="confirm-lobby-watchers" hidden>
+          <div class="lobby-watchers-head">
+            <h3 class="dialog-subhead lobby-watchers-title">Watching</h3>
+            <span class="rail-count-pill" id="confirm-lobby-watchers-count">0</span>
+          </div>
+          <p class="panel-note lobby-watchers-empty" id="confirm-lobby-watchers-empty" hidden>No one with Ludo Pro open is watching.</p>
+          <ul class="lobby-watchers-list" id="confirm-lobby-watchers-list"></ul>
+        </div>
         <div class="dialog-actions">
           <button type="button" class="danger-btn" id="btn-confirm-lobby-yes">End match</button>
           <button type="button" class="secondary-btn" id="btn-confirm-lobby-no">Keep playing</button>
@@ -546,6 +554,6 @@
 
     <div class="sr-only" id="live-announcer" aria-live="polite" aria-atomic="true"></div>
 
-    <script type="module" src="./js/app.js?v=20261222d"></script>
+    <script type="module" src="./js/app.js?v=20261222h"></script>
   </body>
 </html>

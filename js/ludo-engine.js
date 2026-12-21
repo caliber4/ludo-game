@@ -172,7 +172,7 @@ export const DICE_MODE_LABELS = {
 };
 
 export const MATCH_FORMAT_LABELS = {
-  classic: 'Classic',
+  classic: 'Full game',
   open: 'Fast start',
   sprint: 'Sprint',
   rush: '5-minute',
@@ -191,7 +191,7 @@ export const DEFAULT_RULES = {
   finishBonus: true,
   turnTimerSec: 12, // 0 = off, or 10 / 12 / 15 / 20 / 30
   diceMode: 'lively',
-  matchFormat: 'classic',
+  matchFormat: 'sprint',
   captureToHome: false,
   chargeEnabled: false,
   blockadeEnabled: false,
@@ -642,7 +642,7 @@ export function createLobbyState(ownerId = 'local-owner') {
   };
 }
 
-export function createFreshTokens(format = 'classic') {
+export function createFreshTokens(format = DEFAULT_RULES.matchFormat) {
   const mk = () => {
     if (format === 'open' || format === 'rush') return [0, -1, -1, -1];
     if (format === 'sprint') return [-1, -1, FINISH_POS, FINISH_POS];
