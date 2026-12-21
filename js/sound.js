@@ -1,14 +1,12 @@
 /**
  * Tabletop audio engine powered by bundled CC0 1.0 Public Domain recordings
- * (Kenney Casino Audio, Kenney Music Jingles, Pop sounds by cogitollc, and BOING! by Aeva
- * via OpenGameArt; see assets/sounds/CREDITS-CC0.txt), with synthesized Web Audio fallback
- * and strict Free4Talk MINIMIZED muting.
+ * (Kenney Casino Audio, Kenney Music Jingles, Pop sounds by cogitollc, BOING! by Aeva,
+ * and Freesound CC0 clips; see assets/sounds/CREDITS-CC0.txt), with synthesized Web Audio
+ * fallback and strict Free4Talk MINIMIZED muting.
  */
 
 const CLIP_FILES = {
-  diceShake1: './assets/sounds/dice-shake-1.mp3',
-  diceShake2: './assets/sounds/dice-shake-2.mp3',
-  diceThrow1: './assets/sounds/dice-throw-1.mp3',
+  diceThrow1: './assets/sounds/dice-throw-1.mp3?v=20261222d',
   chipLay1: './assets/sounds/chip-lay-1.mp3',
   chipsCollide: './assets/sounds/chips-collide.mp3?v=20261220zu',
   sixChime: './assets/sounds/six-chime.mp3',
@@ -190,26 +188,13 @@ export function createSoundEngine() {
       if (isEffectivelyMuted()) return;
       preloadAll();
       stopActiveShake();
-      const key = pickAlt('diceShake1', 'diceShake2');
-      // Trim measured dead leading silence so the rattle begins on the exact frame of the first flip
-      const startOffset = key === 'diceShake1' ? 0.28 : 0.23;
-      const played = playClip(key, {
-        volume: suspense === 'clutch' ? 0.8 : 0.7,
-        rate: suspense === 'clutch' ? 1.0 : 1.08 + Math.random() * 0.06,
-        offset: startOffset,
-      });
-      if (played) {
-        activeShake = played;
-      } else {
-        [0, 0.07, 0.15, 0.24, 0.35, 0.48, 0.62, 0.76].forEach((offset, idx) => {
-          tone(215 + idx * 24 + Math.random() * 40, offset, 0.042, 'square', 0.028, 125);
-        });
-      }
+      // Subtle soft lift cue on tap so the smooth single-die wood roll lands cleanly.
+      tone(220, 0, 0.048, 'sine', suspense === 'clutch' ? 0.032 : 0.022, 340);
       if (suspense === 'high' || suspense === 'clutch') {
         const startFreq = suspense === 'clutch' ? 220 : 196;
         const endFreq = suspense === 'clutch' ? 440 : 311;
-        const dur = suspense === 'clutch' ? 0.72 : 0.56;
-        tone(startFreq, 0.04, dur, 'sine', suspense === 'clutch' ? 0.046 : 0.03, endFreq);
+        const dur = suspense === 'clutch' ? 0.44 : 0.34;
+        tone(startFreq, 0.03, dur, 'sine', suspense === 'clutch' ? 0.04 : 0.028, endFreq);
       }
     },
 
@@ -217,17 +202,17 @@ export function createSoundEngine() {
       if (isEffectivelyMuted()) return;
       stopActiveShake();
       const played = playClip('diceThrow1', {
-        volume: 0.84,
-        rate: 0.96 + Math.random() * 0.08,
+        volume: 0.9,
+        rate: 1, // Keep 0ms / 30ms / 95ms impacts locked to the Canvas2D bounce
       });
       if (!played) {
         tone(340, 0, 0.08, 'triangle', 0.075, 165);
       }
       if (value === 6 && !suppressSixChime) {
-        const chime = playClip('sixChime', { volume: 0.55, delay: 0.06 });
+        const chime = playClip('sixChime', { volume: 0.55, delay: 0.12 });
         if (!chime) {
-          tone(587.33, 0.06, 0.12, 'triangle', 0.07);
-          tone(783.99, 0.14, 0.18, 'triangle', 0.075);
+          tone(587.33, 0.12, 0.12, 'triangle', 0.07);
+          tone(783.99, 0.2, 0.18, 'triangle', 0.075);
         }
       }
     },

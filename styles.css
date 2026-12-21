@@ -890,10 +890,12 @@ select,
   transform-origin: center center;
 }
 
-.die-face.has-canvas {
+.die-face.has-canvas,
+.pod-die-slot .die-face.has-canvas {
   position: relative;
   background: transparent;
   border: 0;
+  border-width: 0;
   box-shadow: none;
   overflow: visible;
 }
@@ -1013,7 +1015,7 @@ select,
   }
 
   .die-face.is-waiting-roll {
-    animation: die-wait-shake 220ms ease-in-out infinite;
+    animation: die-wait-shake 540ms ease-in-out infinite;
   }
 
   .die-face.is-flip-a {
@@ -1046,8 +1048,8 @@ select,
 }
 
 @keyframes die-wait-shake {
-  0%, 100% { transform: translate3d(0, -2px, 0) rotate(-9deg) scale(0.96); }
-  50% { transform: translate3d(0, -5px, 0) rotate(9deg) scale(1.02); }
+  0%, 100% { transform: translate3d(0, -1px, 0) scale(0.98); }
+  50% { transform: translate3d(0, -4px, 0) scale(1.03); }
 }
 
 @keyframes die-flip-a {

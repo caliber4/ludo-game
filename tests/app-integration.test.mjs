@@ -200,7 +200,7 @@ test('Sound engine master volume, mute suspension, and fetch retry', async () =>
   let fetchCalls = 0;
   globalThis.fetch = async () => {
     fetchCalls += 1;
-    if (fetchCalls <= 11) return { ok: false };
+    if (fetchCalls <= 9) return { ok: false };
     return { ok: true, arrayBuffer: async () => new ArrayBuffer(8) };
   };
 
@@ -210,7 +210,7 @@ test('Sound engine master volume, mute suspension, and fetch retry', async () =>
 
   sound.unlock();
   await new Promise((r) => setTimeout(r, 10));
-  assert.equal(fetchCalls, 11);
+  assert.equal(fetchCalls, 9);
 
   sound.setUserMuted(true);
   assert.equal(suspendCount, 1);
@@ -220,7 +220,7 @@ test('Sound engine master volume, mute suspension, and fetch retry', async () =>
   assert.equal(resumeCount, 1);
   assert.equal(masterGain.gain.value, 0.4);
   await new Promise((r) => setTimeout(r, 10));
-  assert.ok(fetchCalls > 11, 'preloadAll should retry uncached clips after transient fetch failure');
+  assert.ok(fetchCalls > 9, 'preloadAll should retry uncached clips after transient fetch failure');
 });
 
 test('Board renderer rotation, hover preview, and animation cancellation', () => {

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { assertFairDice } from './helpers/dice.mjs';
 import {
   COLORS, FINISH_POS as F, HOME_COL_START, applyMove, applyRoll, chooseBotMove, createLobbyState,
   finishRushMatch, getLegalMoves, getMoveLegs, getMovePathCoords, isTokenShielded, removePlayer, startGame,
@@ -191,7 +192,7 @@ test('Lively dice give every player the same share of each number', () => {
         : applyMove(s, chooseBotMove(s, s.currentColor, rng), rng).state;
       for (const c of COLORS) {
         const counts = s.telemetry.rollHistogram[c];
-        assert.ok(Math.max(...counts) - Math.min(...counts) <= 4, `${c} drifted: ${counts}`);
+        assertFairDice(counts, c);
       }
     }
   }

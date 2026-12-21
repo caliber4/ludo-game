@@ -1,7 +1,7 @@
 /**
- * Smooth DPR-scaled Canvas2D dice renderer.
- * Renders a crisp beveled ivory die both at rest and mid-tumble with
- * continuous edge-on face swaps (zero DOM thrashing, zero preserve-3d seams).
+ * Smooth DPR-scaled Canvas2D 3D dice renderer.
+ * Projects a true rounded beveled ivory cube in 3D space synced frame-for-frame
+ * with the acoustic wood-roll impacts (zero layout thrash, zero preserve-3d seams).
  */
 
 const PIP_COORDS = {
@@ -12,6 +12,24 @@ const PIP_COORDS = {
   5: [[0.27, 0.27], [0.73, 0.27], [0.5, 0.5], [0.27, 0.73], [0.73, 0.73]],
   6: [[0.28, 0.23], [0.72, 0.23], [0.28, 0.5], [0.72, 0.5], [0.28, 0.77], [0.72, 0.77]],
 };
+
+// Local right-handed face frames: n = outward normal, u = face +X, v = face +Y.
+const CUBE_FACES = [
+  { id: 'front', n: [0, 0, 1], u: [1, 0, 0], v: [0, 1, 0] },
+  { id: 'back', n: [0, 0, -1], u: [-1, 0, 0], v: [0, 1, 0] },
+  { id: 'right', n: [1, 0, 0], u: [0, 0, -1], v: [0, 1, 0] },
+  { id: 'left', n: [-1, 0, 0], u: [0, 0, 1], v: [0, 1, 0] },
+  { id: 'bottom', n: [0, 1, 0], u: [1, 0, 0], v: [0, 0, -1] },
+  { id: 'top', n: [0, -1, 0], u: [1, 0, 0], v: [0, 0, 1] },
+];
+
+const LIGHT_DIR = (() => {
+  const x = -0.34;
+  const y = -0.54;
+  const z = 0.77;
+  const len = Math.hypot(x, y, z);
+  return [x / len, y / len, z / len];
+})();
 
 function drawRoundRect(ctx, x, y, w, h, r) {
   const rad = Math.max(0, Math.min(r, w / 2, h / 2));
@@ -30,6 +48,62 @@ function easeOutCubic(t) {
 
 function clamp01(v) {
   return v < 0 ? 0 : v > 1 ? 1 : v;
+}
+
+function makeTrig(rx, ry, rz) {
+  return {
+    cx: Math.cos(rx), sx: Math.sin(rx),
+    cy: Math.cos(ry), sy: Math.sin(ry),
+    cz: Math.cos(rz), sz: Math.sin(rz),
+  };
+}
+
+function rotateVec(v, t) {
+  // Rz(rz) * Ry(ry) * Rx(rx) * v
+  const x0 = v[0];
+  const y1 = v[1] * t.cx - v[2] * t.sx;
+  const z1 = v[1] * t.sx + v[2] * t.cx;
+
+  const x2 = x0 * t.cy + z1 * t.sy;
+  const y2 = y1;
+  const z2 = -x0 * t.sy + z1 * t.cy;
+
+  return [
+    x2 * t.cz - y2 * t.sz,
+    x2 * t.sz + y2 * t.cz,
+    z2,
+  ];
+}
+
+function buildFaceMap(startFace, target) {
+  const sides = [];
+  for (let n = 1; n <= 6; n += 1) {
+    if (n !== startFace && n !== target) sides.push(n);
+  }
+  const sideFallback = [2, 3, 4, 5, 1, 6];
+  for (let i = 0; sides.length < 4 && i < sideFallback.length; i += 1) {
+    const candidate = sideFallback[i];
+    if (candidate !== target && !sides.includes(candidate)) sides.push(candidate);
+  }
+  const backCandidate = sides.find((n) => n !== (7 - target)) || (7 - target);
+  return {
+    frontStart: startFace,
+    frontEnd: target,
+    back: backCandidate,
+    top: sides[0],
+    bottom: sides[1],
+    left: sides[2],
+    right: sides[3],
+  };
+}
+
+function shadedIvoryHex(light) {
+  // Blend from warm recessed shadow (#d5d0cd) to bright ivory (#ffffff).
+  const t = clamp01(0.28 + light * 0.72);
+  const r = Math.round(213 + (255 - 213) * t);
+  const g = Math.round(208 + (255 - 208) * t);
+  const b = Math.round(205 + (255 - 205) * t);
+  return `rgb(${r}, ${g}, ${b})`;
 }
 
 export function createDiceRenderer(host) {
@@ -57,10 +131,13 @@ export function createDiceRenderer(host) {
   let logicalH = 0;
   let dieSize = 46;
   let dpr = 1;
+  let sizeDirty = true;
 
-  const BLEED = 22; // Extra transparent space around die for hop, rotation & burst ring.
+  const BLEED = 26; // Extra transparent space around die for 3D tumble corners, hop & burst ring.
 
-  function syncCanvasSize() {
+  function syncCanvasSize(force = false) {
+    if (!force && !sizeDirty && logicalW > 0) return;
+    sizeDirty = false;
     const rect = typeof host.getBoundingClientRect === 'function' ? host.getBoundingClientRect() : null;
     const raw = (rect && rect.width) || Number(host.offsetWidth) || 46;
     dieSize = Math.max(28, Math.round(raw));
@@ -76,16 +153,27 @@ export function createDiceRenderer(host) {
       canvas.style.width = `${logicalW}px`;
       canvas.style.height = `${logicalH}px`;
     }
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
 
-  function drawFaceContents(size, value, alpha = 1) {
+  let resizeObserver = null;
+  if (typeof ResizeObserver === 'function') {
+    try {
+      resizeObserver = new ResizeObserver(() => {
+        sizeDirty = true;
+      });
+      resizeObserver.observe(host);
+    } catch {
+      resizeObserver = null;
+    }
+  }
+
+  function drawFaceDetails(size, value, isFrontFlat = false) {
     const half = size / 2;
     const r = size * 0.2;
 
     if (value < 1 || value > 6) {
       ctx.save();
-      ctx.globalAlpha = 0.72 * alpha;
+      ctx.globalAlpha = 0.72;
       drawRoundRect(ctx, -half + 1, -half + 1, size - 2, size - 2, r);
       ctx.fillStyle = '#f5f3f2';
       ctx.fill();
@@ -102,44 +190,40 @@ export function createDiceRenderer(host) {
       return;
     }
 
-    // Crisp ivory body with gentle vertical lighting.
-    const grad = ctx.createLinearGradient(0, -half, 0, half);
-    grad.addColorStop(0, '#ffffff');
-    grad.addColorStop(0.65, '#f6f5f4');
-    grad.addColorStop(1, '#e4e1df');
+    if (isFrontFlat) {
+      const grad = ctx.createLinearGradient(0, -half, 0, half);
+      grad.addColorStop(0, '#ffffff');
+      grad.addColorStop(0.65, '#f6f5f4');
+      grad.addColorStop(1, '#e4e1df');
+      drawRoundRect(ctx, -half, -half, size, size, r);
+      ctx.fillStyle = grad;
+      ctx.fill();
 
-    drawRoundRect(ctx, -half, -half, size, size, r);
-    ctx.fillStyle = grad;
-    ctx.fill();
+      ctx.save();
+      drawRoundRect(ctx, -half + 1.5, -half + 1.5, size - 3, size - 3, Math.max(2, r - 1.5));
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+      ctx.lineWidth = 1.25;
+      ctx.stroke();
+      ctx.restore();
 
-    // Inner top specular rim for tactile plastic/ivory sheen.
-    ctx.save();
-    drawRoundRect(ctx, -half + 1.5, -half + 1.5, size - 3, size - 3, Math.max(2, r - 1.5));
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
-    ctx.lineWidth = 1.25;
-    ctx.stroke();
-    ctx.restore();
+      drawRoundRect(ctx, -half + 0.75, -half + 0.75, size - 1.5, size - 1.5, r);
+      ctx.strokeStyle = '#252122';
+      ctx.lineWidth = Math.max(1.6, size * 0.044);
+      ctx.stroke();
+    }
 
-    // Crisp dark border around die face.
-    drawRoundRect(ctx, -half + 0.75, -half + 0.75, size - 1.5, size - 1.5, r);
-    ctx.strokeStyle = '#252122';
-    ctx.lineWidth = Math.max(1.6, size * 0.044);
-    ctx.stroke();
-
-    // Recessed glossy pips.
+    // Recessed glossy pips in the face's projected local frame.
     const pips = PIP_COORDS[value];
     const pipR = size * 0.092;
     for (let i = 0; i < pips.length; i += 1) {
       const px = (pips[i][0] - 0.5) * size * 0.92;
       const py = (pips[i][1] - 0.5) * size * 0.92;
 
-      // Subtle bottom bright catchlight on the pit rim.
       ctx.beginPath();
       ctx.arc(px, py + pipR * 0.16, pipR, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.7)';
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
       ctx.fill();
 
-      // Main pip dot with soft radial depth.
       const pg = ctx.createRadialGradient(
         px - pipR * 0.25,
         py - pipR * 0.28,
@@ -157,19 +241,33 @@ export function createDiceRenderer(host) {
     }
   }
 
+  function traceCoreQuad(ur, vr, nr, h) {
+    const cx0 = nr[0] * h;
+    const cy0 = nr[1] * h;
+    ctx.beginPath();
+    ctx.moveTo(cx0 - ur[0] * h - vr[0] * h, cy0 - ur[1] * h - vr[1] * h);
+    ctx.lineTo(cx0 + ur[0] * h - vr[0] * h, cy0 + ur[1] * h - vr[1] * h);
+    ctx.lineTo(cx0 + ur[0] * h + vr[0] * h, cy0 + ur[1] * h + vr[1] * h);
+    ctx.lineTo(cx0 - ur[0] * h + vr[0] * h, cy0 - ur[1] * h + vr[1] * h);
+    ctx.closePath();
+  }
+
   function renderFrame({
-    face = currentFace,
+    faceMap = null,
+    useTargetFront = true,
+    rx = 0,
+    ry = 0,
+    rz = 0,
     offsetX = 0,
     offsetY = 0,
     scaleX = 1,
     scaleY = 1,
-    rotate = 0,
     shadowLift = 0,
-    flipDepth = 0, // -1..1 thickness edge shown during flip
     ringProgress = -1,
     ringColor = '#fbbf24',
   } = {}) {
-    syncCanvasSize();
+    syncCanvasSize(false);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, logicalW, logicalH);
 
     const cx = logicalW / 2;
@@ -203,30 +301,84 @@ export function createDiceRenderer(host) {
       ctx.restore();
     }
 
+    const trig = makeTrig(rx, ry, rz);
+    const visible = [];
+    for (let i = 0; i < CUBE_FACES.length; i += 1) {
+      const f = CUBE_FACES[i];
+      const nr = rotateVec(f.n, trig);
+      if (nr[2] <= 0.004) continue;
+      const ur = rotateVec(f.u, trig);
+      const vr = rotateVec(f.v, trig);
+      let val = currentFace;
+      if (faceMap) {
+        val = f.id === 'front'
+          ? (useTargetFront ? faceMap.frontEnd : faceMap.frontStart)
+          : faceMap[f.id];
+      }
+      visible.push({ id: f.id, nr, ur, vr, val });
+    }
+    visible.sort((a, b) => a.nr[2] - b.nr[2]);
+
     ctx.save();
     ctx.translate(cx + offsetX, cy + offsetY);
-    ctx.rotate(rotate);
+    ctx.scale(scaleX, scaleY);
 
-    // Draw subtle 3D side thickness strip when edge-turning.
-    const absD = Math.min(1, Math.abs(flipDepth));
-    if (absD > 0.06) {
-      const sideW = Math.max(4, s * (0.18 + absD * 0.06));
-      const drawW = Math.max(sideW, Math.abs(scaleX) * s);
-      const drawH = Math.max(4, Math.abs(scaleY) * s);
-      const shift = flipDepth > 0 ? -sideW * 0.35 : sideW * 0.35;
-      ctx.save();
-      ctx.translate(shift, 0);
-      drawRoundRect(ctx, -drawW / 2, -drawH / 2, drawW, drawH, s * 0.2);
-      ctx.fillStyle = '#cfcac7';
+    // Exact flat resting shortcut for crisp pixel-locked static appearance.
+    const flatFront = visible.length === 1 && visible[0].id === 'front' && visible[0].nr[2] > 0.999 && Math.abs(rz) < 0.005;
+    if (flatFront && visible[0].val < 1) {
+      drawFaceDetails(s, visible[0].val, true);
+      ctx.restore();
+      return;
+    }
+
+    // Minkowski sum of inner cube [-h, h]^3 with sphere radius R = 0.2*s
+    // forms a watertight, gap-free 3D rounded beveled die from every angle.
+    const half = s * 0.5;
+    const cornerR = s * 0.2;
+    const h = half - cornerR;
+    const borderW = Math.max(1.6, s * 0.044);
+    const innerLW = Math.max(1, (cornerR - borderW) * 2);
+
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+
+    // Pass 1: Unified dark outer border around the visible 3D silhouette.
+    ctx.strokeStyle = '#252122';
+    ctx.fillStyle = '#252122';
+    ctx.lineWidth = cornerR * 2;
+    for (let i = 0; i < visible.length; i += 1) {
+      const vf = visible[i];
+      traceCoreQuad(vf.ur, vf.vr, vf.nr, h);
       ctx.fill();
-      ctx.strokeStyle = '#252122';
-      ctx.lineWidth = Math.max(1.4, s * 0.036);
       ctx.stroke();
+    }
+
+    // Pass 2: Directionally-lit rounded ivory faces back-to-front + projected pips.
+    for (let i = 0; i < visible.length; i += 1) {
+      const vf = visible[i];
+      const dot = vf.nr[0] * LIGHT_DIR[0] + vf.nr[1] * LIGHT_DIR[1] + vf.nr[2] * LIGHT_DIR[2];
+      const tone = shadedIvoryHex(dot);
+      traceCoreQuad(vf.ur, vf.vr, vf.nr, h);
+      ctx.fillStyle = tone;
+      ctx.strokeStyle = tone;
+      ctx.lineWidth = innerLW;
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.save();
+      ctx.transform(
+        vf.ur[0], vf.ur[1],
+        vf.vr[0], vf.vr[1],
+        vf.nr[0] * half, vf.nr[1] * half
+      );
+      if (flatFront && vf.id === 'front') {
+        drawFaceDetails(s, vf.val, true);
+      } else {
+        drawFaceDetails(s, vf.val, false);
+      }
       ctx.restore();
     }
 
-    ctx.scale(Math.max(0.06, Math.abs(scaleX)), Math.max(0.06, Math.abs(scaleY)));
-    drawFaceContents(s, face);
     ctx.restore();
   }
 
@@ -240,42 +392,74 @@ export function createDiceRenderer(host) {
 
   function setFace(value) {
     cancel();
+    sizeDirty = true;
     currentFace = value >= 1 && value <= 6 ? value : 0;
-    renderFrame({ face: currentFace });
+    renderFrame({ rx: 0, ry: 0, rz: 0, useTargetFront: true });
   }
 
-  function roll(finalValue, { durationMs = 520, isSix = false, isMiss = false, reduced = false } = {}) {
+  function roll(finalValue, {
+    durationMs = 230,
+    isSix = false,
+    isMiss = false,
+    reduced = false,
+    onImpact = null,
+  } = {}) {
     cancel();
+    sizeDirty = true;
+    syncCanvasSize(true);
     const myToken = rollToken;
     const target = finalValue >= 1 && finalValue <= 6 ? finalValue : 1;
     if (reduced || typeof requestAnimationFrame !== 'function') {
       currentFace = target;
-      renderFrame({ face: target });
+      renderFrame({ rx: 0, ry: 0, rz: 0, useTargetFront: true });
       return Promise.resolve(true);
     }
 
-    const spinMs = Math.max(260, durationMs);
-    const settleMs = isSix ? 280 : isMiss ? 220 : 120;
-    const totalMs = spinMs + settleMs;
-    const flips = spinMs <= 340 ? 2 : 3;
-    const dir = Math.random() < 0.5 ? 1 : -1;
+    // Audio envelope of assets/sounds/dice-throw-1.mp3 (itinerantmonk108, 179ms):
+    //   0ms:  Hit 1 (first wood contact, pk 0.444)
+    //  30ms:  Hit 2 (heaviest roll bounce flat onto target, pk 0.615)
+    //  95ms:  Hit 3 (crisp final settle tap, pk 0.430)
+    // 179ms:  Quiet audio tail
+    const HIT2_OFFSET_MS = 30;
+    const HIT3_OFFSET_MS = 95;
+    const AUDIO_TAIL_MS = 215;
 
-    const flipList = [currentFace >= 1 && currentFace <= 6 ? currentFace : 1];
-    for (let i = 0; i < flips - 1; i += 1) {
-      let next = 1 + Math.floor(Math.random() * 6);
-      if (next === flipList[flipList.length - 1]) next = (next % 6) + 1;
-      if (i === flips - 2 && next === target) next = (next % 6) + 1;
-      flipList.push(next);
-    }
-    flipList.push(target);
+    const tossMs = Math.max(150, Math.min(340, durationMs));
+    const hit2Ms = tossMs + HIT2_OFFSET_MS;
+    const postMs = isSix
+      ? Math.max(AUDIO_TAIL_MS, HIT3_OFFSET_MS + 235)
+      : isMiss
+        ? Math.max(AUDIO_TAIL_MS, HIT3_OFFSET_MS + 185)
+        : AUDIO_TAIL_MS;
+    const totalMs = tossMs + postMs;
 
-    // Draw the launch frame synchronously so the die reacts on the exact tap millisecond.
-    renderFrame({ face: flipList[0] });
+    const startFace = currentFace >= 1 && currentFace <= 6 ? currentFace : 0;
+    const faceMap = buildFaceMap(startFace, target);
+    const dirX = Math.random() < 0.5 ? 1 : -1;
+    const dirY = Math.random() < 0.5 ? 1 : -1;
+    const primaryPitch = Math.random() < 0.55;
+
+    // Paint frame 0 cleanly so tap response is instant.
+    renderFrame({ faceMap, useTargetFront: false, rx: 0, ry: 0, rz: 0 });
 
     return new Promise((resolve) => {
       let settled = false;
+      let impacted = false;
+      let flippedToTarget = false;
       let start = null;
       let fallbackTimer = 0;
+
+      const fireImpact = () => {
+        if (impacted) return;
+        impacted = true;
+        if (typeof onImpact === 'function') {
+          try {
+            onImpact();
+          } catch {
+            // Never stall the animation if audio fails.
+          }
+        }
+      };
 
       const finish = (completed) => {
         if (settled) return;
@@ -289,9 +473,10 @@ export function createDiceRenderer(host) {
           rafId = 0;
         }
         if (completed) {
+          fireImpact();
           currentFace = target;
           try {
-            renderFrame({ face: target });
+            renderFrame({ rx: 0, ry: 0, rz: 0, useTargetFront: true });
           } catch {
             // Keep state valid even if WebView drops canvas context briefly.
           }
@@ -299,7 +484,6 @@ export function createDiceRenderer(host) {
         resolve(completed);
       };
 
-      // Guarantee the roll resolves cleanly even if a mobile WebView throttles rAF.
       fallbackTimer = typeof window !== 'undefined' && window.setTimeout
         ? window.setTimeout(() => finish(myToken === rollToken), totalMs + 140)
         : 0;
@@ -320,63 +504,95 @@ export function createDiceRenderer(host) {
         }
 
         try {
-          if (elapsed < spinMs) {
-            const u = clamp01(elapsed / spinMs);
-            // Smooth parabolic jump up & crisp gravity drop back onto the tray.
-            const lift = Math.sin(Math.PI * Math.pow(u, 0.85));
-            const offsetY = -lift * (dieSize * 0.34);
+          if (elapsed >= tossMs) fireImpact();
 
-            // Smooth decelerating spin angle across the total flip count.
-            const eased = 1 - Math.pow(1 - u, 2.25);
-            const phase = eased * flips * Math.PI;
-            const cosP = Math.cos(phase);
-            const flipIndex = Math.min(flipList.length - 1, Math.floor((phase + Math.PI / 2) / Math.PI));
-            const shownFace = flipList[flipIndex];
-            const sizePop = 1 + lift * 0.14;
-            const squash = u > 0.88 ? Math.sin(((u - 0.88) / 0.12) * Math.PI) * 0.08 : 0;
-
-            renderFrame({
-              face: shownFace,
-              offsetY,
-              scaleX: Math.abs(cosP) * sizePop + squash,
-              scaleY: sizePop - squash * 0.8,
-              rotate: Math.sin(u * Math.PI * 2) * 0.22 * (1 - u * 0.55) * dir,
-              shadowLift: lift,
-              flipDepth: Math.sin(phase) * (1 - u * 0.15),
-            });
+          // C1-smooth continuous spin trajectory reaching 2*PI at Hit 2 with tiny spring rock into Hit 3.
+          let mainProgress = 1;
+          if (elapsed <= hit2Ms) {
+            const u = clamp01(elapsed / hit2Ms);
+            mainProgress = 0.94 * (1 - Math.pow(1 - u, 1.85)) + 0.06 * u;
           } else {
-            // Weighted micro-settle + optional golden 6 ring or miss shake.
-            const s = clamp01((elapsed - spinMs) / settleMs);
-            let scaleX = 1;
-            let scaleY = 1;
-            let offsetX = 0;
-            let offsetY = 0;
-            let ringProgress = -1;
-
-            if (isSix) {
-              const pop = Math.sin(s * Math.PI) * (1 - s * 0.45);
-              scaleX = 1 + pop * 0.14;
-              scaleY = 1 + pop * 0.14;
-              ringProgress = s;
-            } else if (isMiss) {
-              offsetX = Math.sin(s * Math.PI * 4) * (1 - s) * 3.5;
-            } else {
-              const bounce = Math.sin(s * Math.PI) * (1 - s);
-              offsetY = -bounce * 2.5;
-              scaleX = 1 + (1 - bounce) * 0.02 * (1 - s);
-              scaleY = 1 - (1 - bounce) * 0.02 * (1 - s);
-            }
-
-            renderFrame({
-              face: target,
-              offsetX,
-              offsetY,
-              scaleX,
-              scaleY,
-              shadowLift: Math.max(0, -offsetY / 10),
-              ringProgress,
-            });
+            const over = elapsed - hit2Ms;
+            const omega = Math.PI / (HIT3_OFFSET_MS - HIT2_OFFSET_MS); // Crosses zero at Hit 3 (95ms)
+            const vEnd = 0.06 / hit2Ms;
+            mainProgress = 1 + vEnd * (Math.sin(omega * over) / omega) * Math.exp(-over / 48);
           }
+
+          const bow = Math.sin(Math.PI * clamp01(elapsed / hit2Ms));
+          const rx = primaryPitch
+            ? mainProgress * Math.PI * 2 * dirX
+            : bow * 0.72 * dirX;
+          const ry = primaryPitch
+            ? bow * 0.72 * dirY
+            : mainProgress * Math.PI * 2 * dirY;
+          const rz = bow * 0.34 * dirX * dirY;
+
+          // Swap front face from startFace -> target once completely hidden behind the cube.
+          if (!flippedToTarget) {
+            const frontN = rotateVec([0, 0, 1], makeTrig(rx, ry, rz));
+            if (frontN[2] < -0.25 || mainProgress > 0.72) {
+              flippedToTarget = true;
+            }
+          }
+
+          // Vertical bounce arches synced cleanly to Hit 1 (0ms), Hit 2 (30ms), and Hit 3 (95ms).
+          let offsetY = 0;
+          let squash = 0;
+          if (elapsed < tossMs) {
+            const u = clamp01(elapsed / tossMs);
+            const lift = Math.sin(Math.PI * Math.pow(u, 0.8));
+            offsetY = -lift * (dieSize * 0.32);
+          } else {
+            const r = elapsed - tossMs;
+            if (r < HIT2_OFFSET_MS) {
+              const p = clamp01(r / HIT2_OFFSET_MS);
+              offsetY = -Math.sin(p * Math.PI) * (dieSize * 0.075);
+              squash = Math.exp(-p * 5.5) * 0.045;
+            } else if (r < HIT3_OFFSET_MS) {
+              const p = clamp01((r - HIT2_OFFSET_MS) / (HIT3_OFFSET_MS - HIT2_OFFSET_MS));
+              offsetY = -Math.sin(p * Math.PI) * (dieSize * 0.052);
+              squash = Math.exp(-p * 6.5) * 0.068;
+            } else {
+              const p = clamp01((r - HIT3_OFFSET_MS) / (AUDIO_TAIL_MS - HIT3_OFFSET_MS));
+              offsetY = -Math.sin(p * Math.PI) * (1 - p) * (dieSize * 0.025);
+              squash = Math.exp(-p * 6) * 0.036;
+            }
+          }
+
+          const airLift = clamp01(-offsetY / (dieSize * 0.32));
+          const popScale = 1 + airLift * 0.11;
+          let scaleX = popScale + squash;
+          let scaleY = popScale - squash * 0.88;
+          let offsetX = 0;
+          let ringProgress = -1;
+
+          if (elapsed >= tossMs + HIT3_OFFSET_MS) {
+            const t3 = elapsed - (tossMs + HIT3_OFFSET_MS);
+            if (isSix) {
+              const s6 = clamp01(t3 / 235);
+              const pop = Math.sin(s6 * Math.PI) * (1 - s6 * 0.35) * 0.1;
+              scaleX += pop;
+              scaleY += pop;
+              ringProgress = s6;
+            } else if (isMiss) {
+              const sm = clamp01(t3 / 185);
+              offsetX = Math.sin(sm * Math.PI * 3) * (1 - sm) * 2.5;
+            }
+          }
+
+          renderFrame({
+            faceMap,
+            useTargetFront: flippedToTarget,
+            rx,
+            ry,
+            rz,
+            offsetX,
+            offsetY,
+            scaleX,
+            scaleY,
+            shadowLift: airLift,
+            ringProgress,
+          });
         } catch {
           finish(true);
           return;
@@ -391,6 +607,12 @@ export function createDiceRenderer(host) {
 
   function destroy() {
     cancel();
+    if (resizeObserver) {
+      try {
+        resizeObserver.disconnect();
+      } catch {}
+      resizeObserver = null;
+    }
     if (canvas && canvas.parentElement === host) {
       canvas.remove();
     }

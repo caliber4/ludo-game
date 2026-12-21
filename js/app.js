@@ -6,7 +6,7 @@
 
 import {
   ENDING_TEXT,
-  MOMENT_TEXT,
+  describeMoment,
   COLORS,
   COLOR_META,
   DEFAULT_RULES,
@@ -29,11 +29,11 @@ import {
   removePlayer,
   chooseBotMove,
   activeSeatColors,
-} from './ludo-engine.js?v=20261221u';
-import { createBoardRenderer } from './ui-board.js?v=20261221u';
-import { createFree4TalkBridge, ROLE, DISPLAY_MODE } from './free4talk.js?v=20261221u';
-import { createSoundEngine } from './sound.js?v=20261221u';
-import { createDiceRenderer } from './dice-canvas.js?v=20261221u';
+} from './ludo-engine.js?v=20261222d';
+import { createBoardRenderer } from './ui-board.js?v=20261222d';
+import { createFree4TalkBridge, ROLE, DISPLAY_MODE } from './free4talk.js?v=20261222d';
+import { createSoundEngine } from './sound.js?v=20261222d';
+import { createDiceRenderer } from './dice-canvas.js?v=20261222d';
 
 const STORAGE_THEME = 'royal_ludo_theme';
 const STORAGE_MUTED = 'royal_ludo_muted';
@@ -2013,19 +2013,18 @@ function showEventCallout(ev) {
   if (!ev) return;
   const bonusText = ev.bonus ? ' Roll again' : '';
   const victims = [...new Set((ev.captured || []).map((hit) => COLOR_META[hit.color].name))].join(' and ');
-  if (MOMENT_TEXT[ev.moment]) {
+  const moment = describeMoment(ev);
+  if (moment) {
     const tone = ev.type === 'capture' ? 'capture' : ev.type === 'home' ? 'home' : 'safe';
-    board.showCallout(`${MOMENT_TEXT[ev.moment]}${ev.type === 'capture' ? '' : bonusText}`, tone);
+    board.showCallout(`${moment}${ev.type === 'capture' || ev.hunted ? '' : bonusText}`, tone);
   } else if (ev.type === 'capture') {
     if (ev.isRevenge) {
       board.showCallout(`Revenge on ${victims}!`, 'capture');
     } else if ((ev.captureStreak || 0) >= 2) {
       board.showCallout(`${ev.captureStreak} captures in a row`, 'capture');
     } else {
-      board.showCallout(
-        ev.captureLevel >= 3 ? `${victims} caught near home!` : `${COLOR_META[ev.color].name} caught ${victims}!`,
-        'capture'
-      );
+      const caught = ev.overstayed ? `${victims} stayed too long!` : ev.longCatch ? `Big jump! ${victims} caught!` : `${COLOR_META[ev.color].name} caught ${victims}!`;
+      board.showCallout(ev.captureLevel >= 3 ? `${victims} caught near home!` : caught, 'capture');
     }
   } else if (ev.type === 'player_finished') {
     board.showCallout('All pieces home!', 'home');
@@ -2066,27 +2065,35 @@ async function runDiceTumble(finalValue, outcomeType = 'rolled', quickFinish = f
   dom.rollPrimary.textContent = 'Rolling…';
   dom.rollSecondary.textContent = '';
 
+  let landSoundPlayed = false;
+  const playLandOnce = () => {
+    if (landSoundPlayed) return;
+    landSoundPlayed = true;
+    sound.playDiceLand(finalValue, { suppressSixChime: outcomeType === 'triple_six' });
+  };
+
   if (diceCanvas) {
     const isTense = suspense === 'high' || suspense === 'clutch';
-    const spinMs = quickFinish ? (isTense ? 340 : 280) : { high: 580, clutch: 640 }[suspense] || 480;
+    const tossMs = quickFinish ? (isTense ? 200 : 160) : { high: 270, clutch: 300 }[suspense] || 230;
     const ok = await diceCanvas.roll(finalValue, {
-      durationMs: spinMs,
+      durationMs: tossMs,
       isSix: finalValue === 6 && outcomeType !== 'triple_six',
       isMiss: outcomeType === 'triple_six' || outcomeType === 'no_moves',
       reduced,
+      onImpact: playLandOnce,
     });
     if (!ok || token !== app.diceRollToken) return false;
   } else if (!reduced) {
-    await new Promise((r) => window.setTimeout(r, quickFinish ? 200 : 320));
+    await new Promise((r) => window.setTimeout(r, quickFinish ? 160 : 230));
   }
 
   if (token !== app.diceRollToken) return false;
 
+  playLandOnce();
   app.displayDice = finalValue;
   dom.dieFace.classList.remove('is-rolling', 'is-cube-active');
   setDieFaceValue(finalValue);
   dom.turnStatus.textContent = `Rolled ${finalValue}`;
-  sound.playDiceLand(finalValue, { suppressSixChime: outcomeType === 'triple_six' });
 
   if (outcomeType === 'triple_six') {
     sound.playForfeit();

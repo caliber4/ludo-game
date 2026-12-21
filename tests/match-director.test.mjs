@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { assertFairDice } from './helpers/dice.mjs';
 import {
-  COLORS, ENDING_TEXT, FINISH_POS as F, MOMENT_TEXT, SITUATION_IDS, applyMove, applyRoll, chooseBotMove, createLobbyState, startGame,
+  COLORS, ENDING_TEXT, describeMoment, FINISH_POS as F, MOMENT_TEXT, SITUATION_IDS, applyMove, applyRoll, chooseBotMove, createLobbyState, startGame,
 } from '../js/ludo-engine.js';
 
 const Y = -1;
@@ -216,6 +217,8 @@ const hunt = (ago, options = {}) => shareOf(2, {
   ...options, story: { lastHitAt: { sapphire: 100 - ago }, ...options.story },
 });
 
+const hunting = { seats: 4, rollCount: 100, director: { heat: 6 }, story: { lastHitAt: { sapphire: 70 } } };
+
 test('Captures get likelier while nobody is caught and ease off right after one', () => {
   const [fresh, quiet, long] = [0, 10, 40].map((ago) => hunt(ago));
   assert.ok(Math.abs(fresh - 1 / 6) < 0.025, `just after a capture ${fresh}`);
@@ -227,6 +230,89 @@ test('Capture pressure ignores how many captures a match has already had', () =>
   const none = hunt(20, { capturesCount: { ruby: 0, emerald: 0, saffron: 0, sapphire: 0 } });
   const many = hunt(20, { capturesCount: { ruby: 30, emerald: 30, saffron: 30, sapphire: 30 } });
   assert.equal(none, many);
+});
+
+test('Every player is dealt the same extra 5s and 6s once the opening is over', () => {
+  const rng = seeded(9);
+  const totals = Object.fromEntries(COLORS.map((c) => [c, [0, 0, 0, 0, 0, 0]]));
+  for (let game = 0; game < 8; game += 1) {
+    let s = setup({ seats: 4 });
+    while (s.phase === 'playing') {
+      s = (s.turnPhase === 'roll' ? applyRoll(s, null, rng) : applyMove(s, chooseBotMove(s, s.currentColor, rng), rng)).state;
+    }
+    for (const c of COLORS) s.telemetry.rollHistogram[c].forEach((n, i) => { totals[c][i] += n; });
+  }
+  for (const c of COLORS) {
+    const share = (totals[c][4] + totals[c][5]) / totals[c].reduce((a, b) => a + b, 0);
+    assert.ok(share > 0.38 && share < 0.44, `${c} ${share}`);
+  }
+});
+
+// Yellow's piece on 14 sits 4 ahead of Red's on 36, and Yellow rolls a 4, enough to get away.
+const parked = { currentColor: 'saffron', tokens: { ruby: [36], saffron: [14, 30, 2] }, rollCount: 100 };
+const risksAfter = (token, { die = 4, ...options } = {}) => {
+  const { state, error } = applyMove(applyRoll(setup({ ...parked, ...options }), die).state, token);
+  assert.equal(error, null);
+  return state.director.story.risks.saffron?.[0] ?? 0;
+};
+
+test('Leaving a piece in danger counts as a mistake only when the player had a better choice', () => {
+  assert.equal(risksAfter(1), 1, 'ignored the piece in danger');
+  assert.equal(risksAfter(1, { story: { risks: { saffron: [2] } } }), 3, 'mistakes add up');
+  assert.equal(risksAfter(0, { story: { risks: { saffron: [2] } } }), 0, 'moving the piece clears it');
+  assert.equal(risksAfter(1, { tokens: { ruby: [20], saffron: [14, 30, 2] } }), 0, 'nobody was behind it');
+  assert.equal(risksAfter(2, { tokens: { ruby: [36, 32], saffron: [14, 30, 2] } }), 0, 'capturing instead is a good choice');
+  assert.equal(risksAfter(1, { die: 1 }), 0, 'a 1 could not have taken it out of danger');
+});
+
+test('A piece parked in danger is caught more often, but never surely', () => {
+  const base = { ...settled, director: { heat: 6 }, tokens: { ruby: [36, 0, 0], saffron: [14, 30, 2] } };
+  const share = (risk) => shareOf(4, { ...base, story: { ...settled.story, risks: { saffron: [risk] } } });
+  const [none, once, often, always] = [0, 1, 3, 50].map(share);
+  assert.ok(none < once && once < often, `${none} ${once} ${often}`);
+  assert.ok(Math.abs(often - always) < 0.03 && always < 0.5, `${often} ${always}`);
+});
+
+test('Catching a parked piece says why, and the piece starts clean afterwards', () => {
+  const s = setup({ ...capture, story: { risks: { saffron: [2] } } });
+  const { state, event } = applyMove(applyRoll(s, 3).state, 0);
+  assert.equal(event.overstayed, true);
+  assert.equal(event.captureLevel, 2);
+  assert.equal(state.director.story.risks.saffron[0], 0);
+  assert.equal(captureEvent({}).overstayed, false);
+});
+
+test('A match saved before mistakes were counted keeps playing', () => {
+  const s = setup(parked);
+  delete s.director.story.risks;
+  assert.equal(applyMove(applyRoll(s, 4).state, 1).error, null);
+});
+
+test('Catching someone from far away is sometimes likelier than from close up', () => {
+  const tokens = (gap) => ({ ruby: [10, 0, 0], emerald: [30, 30, 0], saffron: [36 + gap, 0, 0] });
+  const far = shareOf(5, { ...hunting, tokens: tokens(5) });
+  const near = shareOf(2, { ...hunting, tokens: tokens(2) });
+  assert.ok(far > near + 0.02 && far < 0.5, `${far} ${near}`);
+});
+
+test('Quiet play brings hunters within reach of any rival, not only the leader', () => {
+  // Yellow is 8 ahead of Red and is not the leader: a 4 stops 4 behind.
+  const tokens = { ruby: [9, 0, 0], emerald: [30, 30, 0], saffron: [43, 0, 0] };
+  const quiet = shareOf(4, { ...settled, seats: 4, tokens, director: { heat: 0 } });
+  const shaken = shareOf(4, { ...settled, seats: 4, tokens, director: { heat: 6 } });
+  assert.ok(quiet > shaken, `${quiet} ${shaken}`);
+});
+
+test('A threat names the hunter and the hunted, and a long catch counts as a big one', () => {
+  const threat = applyMove(applyRoll(setup({ tokens: { ruby: [1], saffron: [35] }, rollCount: 12 }), 3).state, 0).event;
+  assert.equal(threat.moment, 'hunter_behind');
+  assert.equal(threat.hunted, 'saffron');
+  assert.equal(describeMoment(threat), 'Red is right behind Yellow!');
+  assert.ok(threat.message.endsWith('Red is right behind Yellow!'));
+  const strike = applyMove(applyRoll(setup({ tokens: { ruby: [1], saffron: [32] } }), 5).state, 0).event;
+  assert.equal(strike.captureLevel, 2);
+  assert.equal(strike.longCatch, true);
+  assert.equal(captureEvent({}).longCatch, false);
 });
 
 test('A player with one piece on the track is hunted less', () => {
@@ -329,7 +415,7 @@ test('Full matches finish, keep equal dice and show a message now and then', () 
       rolls += s.rollCount;
       for (const c of COLORS) {
         const counts = s.telemetry.rollHistogram[c];
-        assert.ok(Math.max(...counts) - Math.min(...counts) <= 4, `${c} drifted: ${counts}`);
+        assertFairDice(counts, c);
       }
     }
     assert.ok(rolls / moments > 10 && rolls / moments < 30, `one message every ${rolls / moments} rolls`);

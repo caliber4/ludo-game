@@ -28,6 +28,10 @@ const add = (key, by = 1) => { sum[key] = (sum[key] || 0) + by; };
 const wins = colors.map(() => 0);
 const situations = {};
 const captureCounts = [];
+// What breaks the routine: anything that changes who is safe, ahead or in play
+const LIVELY_SITUATIONS = ['hunter_behind', 'narrow_escape', 'double_six', 'revenge_chance', 'leader_in_reach'];
+const isLively = (event, found) => ['capture', 'enter', 'home', 'player_finished', 'match_finished'].includes(event.type)
+  || event.leadChanged || found.some((id) => LIVELY_SITUATIONS.includes(id));
 let faceGap = 0;
 
 for (let g = 0; g < total; g += 1) {
@@ -39,6 +43,8 @@ for (let g = 0; g < total; g += 1) {
   const progress = [];
   const reached = {}; // Openings already counted for this match
   const locked = {};
+  let quiet = 0; // Rolls since anything lively happened
+  let longestQuiet = 0;
   const worstLock = {};
   while (s.phase === 'playing') {
     const c = s.currentColor;
@@ -49,6 +55,9 @@ for (let g = 0; g < total; g += 1) {
       const trapped = s.tokens[c].slice(0, limit).every((p) => p === -1 || p === E.FINISH_POS);
       r = E.applyRoll(s, null, rng);
       add('rolls');
+      add('steps', r.event.type === 'rolled' ? r.event.dice : 0);
+      if (r.event.dice >= 5) add('big');
+      quiet += 1;
       if (r.event.type === 'no_moves') add('dead');
       if (r.event.nearMiss) add('near');
       locked[c] = trapped && r.event.type === 'no_moves' ? (locked[c] || 0) + 1 : 0;
@@ -56,12 +65,17 @@ for (let g = 0; g < total; g += 1) {
       progress.push(colors.map((x) => E.getPlayerProgress(r.state, x)));
     } else {
       const legal = E.getLegalMoves(s, c, s.dice);
+      add('moves');
+      if (legal.length > 1) add('choices');
       const pick = skill && c !== hero ? legal[Math.floor(rng() * legal.length)].tokenIndex : E.chooseBotMove(s, c, rng);
       r = E.applyMove(s, pick, rng);
       if (r.event.moment) add('moments');
     }
     if (r.error) throw new Error(r.error);
     s = r.state;
+    if (isLively(r.event, s.director.situations || [])) { if (quiet >= 8) add('dullRolls', quiet); quiet = 0; }
+    longestQuiet = Math.max(longestQuiet, quiet);
+    if (r.event.type === 'capture' && r.event.dice >= 5) add('longCatches');
     const turn = s.rollCount / colors.length;
     if (r.event.type === 'capture' && !reached.capture) { reached.capture = true; add('firstCapture', s.rollCount); }
     for (const x of colors) {
@@ -76,6 +90,7 @@ for (let g = 0; g < total; g += 1) {
     }
     for (const id of s.director.situations || []) situations[id] = (situations[id] || 0) + 1;
   }
+  add('longestQuiet', longestQuiet);
   captureCounts.push(colors.reduce((n, c) => n + s.capturesCount[c], 0));
   const winner = s.rankings[0];
   wins[colors.indexOf(winner)] += 1;
@@ -113,6 +128,9 @@ const mean = (key) => Number((sum[key] / sum[`${key}Count`]).toFixed(1));
 console.log(JSON.stringify({
   setup: `${format} ${players}p${teams ? ' teams' : ''}${skill ? ' skill' : ''} x${total}`,
   rolls: per('rolls'), captures: per('captures'),
+  longCatches: per('longCatches'), 'bigNumbers%': pct('big', sum.rolls), stepsPerRoll: Number((sum.steps / sum.rolls).toFixed(2)),
+  'rollsInDullStretches%': pct('dullRolls', sum.rolls), longestQuietStretch: per('longestQuiet'), 'realChoice%': pct('choices', sum.moves),
+  threats: Number(((situations.hunter_behind || 0) / total).toFixed(1)),
   captures90: `${captureCounts[Math.floor(total * 0.05)]}-${captureCounts[Math.floor(total * 0.95)]}`, firstCapture: per('firstCapture'),
   firstOutTurn: mean('out1'), secondOutTurn: mean('out2'), 'out>6turns%': pct('slowStart', total * colors.length), leadChanges: per('leads'), nearMisses: per('near'),
   rollsPerMessage: sum.moments ? Number((sum.rolls / sum.moments).toFixed(1)) : null,

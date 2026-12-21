@@ -20,7 +20,8 @@ BOING! mapping (CC0 1.0 Public Domain):
 
 Kenney Casino Audio / Music Jingles updated selections (CC0 1.0):
 - dice-shake-1.mp3 / dice-shake-2.mp3 <- retained existing dice shake clips
-- dice-throw-1.mp3 <- die-throw-4.ogg (Dice Land)
+- dice-throw-1.mp3 <- "Rolling a die" by itinerantmonk108 (Freesound #864823, CC0 1.0)
+  https://freesound.org/people/itinerantmonk108/sounds/864823/
 - six-chime.mp3    <- retained existing Rolled a 6 chime
 - safe-chime.mp3   <- jingles_PIZZA16.ogg (Safe Star)
 - home-chime.mp3   <- jingles_SAX02.ogg (Home Goal)

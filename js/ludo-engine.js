@@ -302,6 +302,7 @@ function createFreshStory() {
     wasLast: {}, // Last place since they last led
     lostLead: {},
     lastHitAt: {}, // Roll count when each player was last captured
+    risks: {}, // Per piece: how many times its owner left it in danger with a way out
     dryTurns: createEmptyZeroMap(), // Turns in a row without a move
     leadChangesAt: [],
     turn: { color: null, rolls: 0 },
@@ -1084,12 +1085,24 @@ function pickWeightedFace(weights, rng) {
   return 6;
 }
 
+/**
+ * The next six numbers for a player. After the first two sets, every BIG_SET_EVERY-th one swaps
+ * a 1 or a 2 for an extra 5 or 6. Everyone gets the same sets in the same order.
+ */
+function nextSet(state, color) {
+  const isLively = state.rules?.diceMode === 'lively';
+  const rolled = state.telemetry.rollHistogram[color].reduce((sum, n) => sum + n, 0);
+  const index = Math.floor((rolled + state.diceBags[color].length) / 6) - 2;
+  if (!isLively || index < 0 || index % BIG_SET_EVERY !== 0) return [1, 2, 3, 4, 5, 6];
+  return (index / BIG_SET_EVERY) % 2 === 0 ? [1, 3, 4, 5, 6, 6] : [2, 3, 4, 5, 5, 6];
+}
+
 function refillBag(next, color, rand) {
   if (!next.diceBags) next.diceBags = createFreshDiceBags(rand);
   if (!Array.isArray(next.diceBags[color]) || next.diceBags[color].length === 0) {
     next.diceBags[color] = shuffleInPlace([1, 2, 3, 4, 5, 6, 1, 2, 3, 4, 5, 6], rand);
   } else if (next.diceBags[color].length <= 3) {
-    next.diceBags[color].push(1, 2, 3, 4, 5, 6);
+    next.diceBags[color].push(...nextSet(next, color));
     shuffleInPlace(next.diceBags[color], rand);
   }
   return next.diceBags[color];
@@ -1109,6 +1122,7 @@ const LIVELY = {
   catchLeader: 0.9,
   revenge: 0.5,
   stalkLeader: 0.4,
+  stalkAnyone: 0.6,
   escape: 0.4,
   doubleSix: 2.2,
   // Progress
@@ -1123,6 +1137,8 @@ const LIVELY = {
   // Capture pressure: grows with rolls since the last capture, so there is no set number per match
   capture: 2,
   captureRush: 0.4,
+  parked: 0.7, // For each time the owner left the piece in danger, up to RISK_MAX
+  longStrike: 0.6, // Extra share of that pressure, some of the time, for a catch from far away
   // Rescue and mercy, only while a rival is close to winning
   rescueSix: 5,
   firstHome: 3,
@@ -1144,6 +1160,13 @@ const OPENING_TURNS = 12;
 /** Rolls without a capture that bring capture pressure to full strength; it stops growing at PRESSURE_MAX times that. */
 const PRESSURE_ROLLS = 12;
 const PRESSURE_MAX = 2;
+/** How often a player's set of six holds an extra big number, after the opening. */
+const BIG_SET_EVERY = 2;
+/** Mistakes counted against one piece, and how many make catching it worth a mention. */
+const RISK_MAX = 3;
+const OVERSTAYED = 2;
+/** A catch from at least this many squares away counts as a long one. */
+const LONG_STRIKE = 5;
 
 function getLeaderColor(state) {
   const ranked = getRankOrderByProgress(state).filter((e) => e.rankIdx === -1);
@@ -1190,12 +1213,38 @@ function huntShare(state, hit, match) {
   return (1 - lost) * (onTrack <= 1 ? HUNT.onlyPiece : 1) * (match.late ? HUNT.late : 1);
 }
 
+const getRisk = (state, { color, tokenIndex }) => state.director.story.risks?.[color]?.[tokenIndex] || 0;
+
+/**
+ * Counts a mistake against each piece its owner left in danger when this roll could have taken it
+ * out of reach. Capturing, going home or moving another endangered piece is never a mistake.
+ */
+function noteRisks(before, next, event) {
+  const { color, tokenIndex, capturedFrom, finishedToken } = next.lastMove;
+  const risks = { ...next.director.story.risks };
+  const set = (c, i, value) => { risks[c] = [0, 1, 2, 3].map((n) => (n === i ? value : risks[c]?.[n] || 0)); };
+  event.overstayed = capturedFrom.some((hit) => getRisk(next, hit) >= OVERSTAYED);
+  for (const hit of capturedFrom) set(hit.color, hit.tokenIndex, 0);
+  set(color, tokenIndex, 0);
+
+  const inDanger = getRollStakes(before, color).preyTokens.map((t) => t.tokenIndex);
+  if (capturedFrom.length === 0 && !finishedToken && !inDanger.includes(tokenIndex)) {
+    for (const move of getLegalMoves(before, color, before.dice)) {
+      if (!inDanger.includes(move.tokenIndex)) continue;
+      const tokens = { ...before.tokens, [color]: before.tokens[color].map((p, i) => (i === move.tokenIndex ? move.toPos : p)) };
+      const isOut = !getRollStakes({ ...before, tokens }, color).preyTokens.some((t) => t.tokenIndex === move.tokenIndex);
+      if (isOut) set(color, move.tokenIndex, getRisk(next, { color, tokenIndex: move.tokenIndex }) + 1);
+    }
+  }
+  next.director.story.risks = risks;
+}
+
 function piecesOnTrack(state, color) {
   return state.tokens[color].slice(0, getFormatTokenCount(state)).filter((p) => p >= 0 && p < FINISH_POS).length;
 }
 
 /**
- * Draws from the player's own set, so everyone still gets the same share of each number.
+ * Draws from the player's own set, so every player is still dealt the same mix of numbers.
  * Only the order leans, and it adapts to the match. No number is ever forced or ruled out.
  */
 function drawLively(next, color, rand) {
@@ -1218,6 +1267,9 @@ function drawLively(next, color, rand) {
   // Independent per-roll gates keep exciting moments unpredictable.
   const doubleSixSpark = next.consecutiveSixes === 1 && rand() < 0.65;
   const jumpSpark = !leading && rand() < 0.5;
+  const strikeSpark = rand() < 0.5;
+  const threatSpark = !leading && rand() < 0.5;
+  const view = threatSpark ? readPlayers(next) : null;
 
   const weights = [1, 2, 3, 4, 5, 6].map((face) => {
     if (face === 6 && next.consecutiveSixes >= 2) return next.rules?.tripleSixForfeit ? LIVELY.wasted : 1;
@@ -1232,6 +1284,10 @@ function drawLively(next, color, rand) {
     if (isChasing && squares.some((g) => g !== null && leaderSquares.some((sq) => (sq - g + 51) % 52 < 6))) {
       thrill += LIVELY.stalkLeader;
     }
+    // A new threat: stopping within one roll of a rival who was out of reach.
+    if (view && moves.some((m) => stepsToPrey(view, color, m.toPos) <= 6 && stepsToPrey(view, color, m.fromPos) > 6)) {
+      thrill += LIVELY.stalkAnyone;
+    }
     if (!leading && victims.includes(lastCapturer)) thrill += LIVELY.revenge;
     if (moves.some((m) => inDanger.has(m.tokenIndex) && isSafePos(color, m.toPos))) thrill += LIVELY.escape;
     if (face === 6 && doubleSixSpark) thrill += LIVELY.doubleSix;
@@ -1243,7 +1299,11 @@ function drawLively(next, color, rand) {
       const isOpening = onTrack === 1 || onTrack === 2;
       weight += Math.max(isOpening ? LIVELY.opening * match.opening : 0, onTrack <= 1 ? LIVELY.backIn : 0);
     }
-    if (hits.length > 0) weight += huntWeight * Math.max(...hits.map((hit) => huntShare(next, hit, match)));
+    if (hits.length > 0) {
+      const reach = strikeSpark && face >= LONG_STRIKE ? 1 + LIVELY.longStrike : 1;
+      weight += huntWeight * reach * Math.max(...hits.map((hit) => huntShare(next, hit, match)));
+      weight += LIVELY.parked * Math.min(RISK_MAX, Math.max(...hits.map((hit) => getRisk(next, hit))));
+    }
     // Whoever is ahead brings the last pieces home on plain dice, which keeps the finish open.
     if (moves.some((m) => m.finishes) && !(leading && match.late)) weight += LIVELY.reachHome;
     if (jumpSpark) {
@@ -1471,14 +1531,18 @@ const isSafePos = (color, pos) => pos >= HOME_COL_START || SAFE_TRACK_INDICES.ha
 const becomes = (x, test) => test(x.now) && !test(x.was);
 /** Closest exposed rival piece ahead of `color`'s token, in steps (Infinity when none). */
 function stepsToPrey(view, color, pos) {
-  if (pos < 0 || pos >= HOME_COL_START) return Infinity;
+  return nearestPrey(view, color, pos).dist;
+}
+
+function nearestPrey(view, color, pos) {
+  if (pos < 0 || pos >= HOME_COL_START) return { dist: Infinity, color: null };
   const from = getGlobalTrackIndex(color, pos);
-  let best = Infinity;
+  let best = { dist: Infinity, color: null };
   for (const rival of view.rivalsOf(color)) {
     for (const p of rival.tokens) {
       if (p < 0 || isSafePos(rival.color, p)) continue;
       const dist = (getGlobalTrackIndex(rival.color, p) - from + 52) % 52;
-      if (dist >= 1 && pos + dist < HOME_COL_START) best = Math.min(best, dist);
+      if (dist >= 1 && pos + dist < HOME_COL_START && dist < best.dist) best = { dist, color: rival.color };
     }
   }
   return best;
@@ -1677,6 +1741,14 @@ export const MOMENT_TEXT = {
   narrow_escape: 'Close call!',
   hunter_behind: 'Hunter behind!',
 };
+/** The line for `event.moment`, naming both players when someone is being hunted. */
+export function describeMoment(event) {
+  if (event.moment === 'hunter_behind' && event.hunted) {
+    return `${COLOR_META[event.color].name} is right behind ${COLOR_META[event.hunted].name}!`;
+  }
+  return MOMENT_TEXT[event.moment] || '';
+}
+
 /** Shown with the final standings. */
 export const ENDING_TEXT = { comeback_win: 'Comeback win', photo_finish: 'Photo finish' };
 const MOMENT_GAP_ROLLS = 10; // Between any two ordinary messages
@@ -1693,11 +1765,11 @@ function pickMoment(found, story, rolls) {
   return id;
 }
 
-/** How big a capture feels: 0 none, 1 normal, 2 big, 3 huge. Every screen plays the same one. */
+/** How big a capture feels: 0 none, 1 normal, 2 big (also a long catch or a parked piece), 3 huge. Every screen plays the same one. */
 function gradeCapture(event, found) {
   if (!event.captured?.length) return 0;
   if (event.captureStreak >= 3 || found.includes('caught_near_home')) return 3;
-  return event.captureStreak >= 2 || event.isRevenge || found.includes('leader_caught') ? 2 : 1;
+  return event.captureStreak >= 2 || event.isRevenge || event.longCatch || event.overstayed || found.includes('leader_caught') ? 2 : 1;
 }
 
 /** Records what `event` did to the match: situations, excitement, story and at most one message. */
@@ -1717,9 +1789,12 @@ function noteEvent(before, next, event) {
     const hasOwnCallout = ['enter', 'player_finished', 'match_finished'].includes(event.type)
       || (event.type === 'capture' && (event.isRevenge || event.captureStreak >= 2));
     if (!hasOwnCallout) event.moment = pickMoment(found, story, next.rollCount);
+    noteRisks(before, next, event);
+    event.longCatch = capturedFrom.length > 0 && event.dice >= LONG_STRIKE;
     event.captureLevel = gradeCapture(event, found);
     if (event.type === 'match_finished') event.ending = Object.keys(ENDING_TEXT).find((id) => found.includes(id)) ?? null;
-    if (event.moment) event.message += ` ${MOMENT_TEXT[event.moment]}`;
+    if (event.moment === 'hunter_behind') event.hunted = nearestPrey(readPlayers(next), color, next.lastMove.toPos).color;
+    if (event.moment) event.message += ` ${describeMoment(event)}`;
   } else if (event.dice) {
     story.turn = { color, rolls: story.turn.color === color ? story.turn.rolls + 1 : 1 };
     story.dryTurns[color] = event.type === 'no_moves' ? story.dryTurns[color] + 1 : 0;

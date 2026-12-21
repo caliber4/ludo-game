@@ -65,10 +65,12 @@ rushDoublePoints: boolean
 
 - **Absent players**: `skipTurn(state)` passes the turn without rolling and increments `skipCount`. `removePlayer(state, color)` empties the seat and ends the match when one unfinished player remains; in 2v2 the other team wins at once.
 - **Dice Modes (`drawDieValue`)**:
-  - `lively` (default, `drawLively`): draws from the player's own bag, so each player gets every number equally often (counts never differ by more than 4). Only the order leans. `readMatch` reads the match from public facts plus `director.heat`, and the `LIVELY` weights apply in lanes:
+  - `lively` (default, `drawLively`): draws from the player's own bag, so every player is dealt the same mix. The first two sets of six are even; after that every `BIG_SET_EVERY`-th set swaps a 1 or a 2 for an extra 5 or 6 (`nextSet`), which makes about 41% of rolls a 5 or 6. Counts stay within 4 of that mix. Only the order leans. `readMatch` reads the match from public facts plus `director.heat`, and the `LIVELY` weights apply in lanes:
     - Thrill (catch or get within 6 of the leader, revenge, escape danger, second 6), multiplied by `push = target - heat`. The target rises with match progress; heat rises with captures, homes and lead changes and fades every roll, so quiet play is pushed up and several shocks bring plain dice back.
     - Opening: a 6 is likelier for a player with one or two pieces out, fading over `OPENING_TURNS`. Players with one piece out or none keep a smaller lean all match (`backIn`).
     - Capture pressure: every capturing number gets `LIVELY.capture * match.pressure * huntShare`. Pressure grows with rolls since the last capture (from `story.lastHitAt`) and drops to 0 after one. There is no quota or cap on captures. `huntShare` and `HUNT` soften it for advanced pieces, a player's only piece, late play and when the leader is hunting.
+    - Long catches and threats: about half the time, a capture from `LONG_STRIKE` or more squares away gets `longStrike` extra pressure. Chasers also sometimes lean toward stopping within 6 of any rival (`stalkAnyone`, scaled by `push`). Steps per roll never change.
+    - Parked pieces: `noteRisks` adds 1 to `story.risks[color][tokenIndex]` when the owner leaves an endangered piece although that roll could have taken it out of reach. Capturing, going home or saving another piece is never a mistake; moving or losing the piece clears it. Each mistake adds `LIVELY.parked` to a roll that catches it, up to `RISK_MAX`.
     - Finish: whoever is ahead gets no `reachHome` bonus once the match is late, so endings stay open.
     - Progress (leave a full yard, reach home; for players behind also star, home lane, 5 or 6): not scaled.
     - Rescue (a 6 for a yard piece, the first piece home) once a rival has at most `RESCUE_SHARE` of the race left: never turned down.
@@ -91,7 +93,8 @@ rushDoublePoints: boolean
 - `SITUATIONS` is a table of 55 named tests (`SITUATION_IDS`, `SITUATION_GROUP`). `noteEvent` runs after every roll and move, stores the matches in `director.situations` and updates `director.story` (biggest lead, biggest gap, last place, captures suffered, dry turns). Both are hidden from guests with the rest of `director`.
 - The table describes the match only. Dice odds never read it, so adding a situation cannot change fairness.
 - `event.moment` is at most one id from `MOMENT_TEXT`, chosen by `pickMoment` in priority order with a cooldown. The text is also added to `event.message`, so screen readers hear it. Revenge and capture streaks keep their own callouts.
-- `event.captureLevel` (`gradeCapture`): 0 none, 1 normal, 2 big (revenge, second in a row, leader caught), 3 huge (third in a row, or caught within 6 of the home lane). The board, sound and callout all read it.
+- `event.captureLevel` (`gradeCapture`): 0 none, 1 normal, 2 big (revenge, second in a row, leader caught, `event.longCatch` or `event.overstayed`), 3 huge (third in a row, or caught within 6 of the home lane). The board, sound and callout all read it.
+- `describeMoment(event)` gives the text for a moment. For `hunter_behind` it names the hunter and `event.hunted`.
 - `event.ending` is set on `match_finished` to an `ENDING_TEXT` id or null and shown under the result heading.
 
 ## 5. Bot AI
