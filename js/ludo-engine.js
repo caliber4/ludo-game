@@ -1186,8 +1186,8 @@ function readMatch(state, color) {
   const running = state.turnOrder.filter((c) => !state.rankings.includes(c));
   const rivals = state.turnOrder.filter((c) => c !== color && !areTeammates(state, color, c));
   const leader = getLeaderColor(state);
-  const closestRival = Math.min(...rivals.map(left));
-  const stage = 1 - Math.min(...running.map(left)) / full;
+  const closestRival = rivals.length > 0 ? Math.min(...rivals.map(left)) : full;
+  const stage = running.length > 0 ? 1 - Math.min(...running.map(left)) / full : 1;
   const target = 0.6 + 1.3 * (state.rushDoublePoints ? 1 : stage);
   return {
     leader,

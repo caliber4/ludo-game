@@ -195,14 +195,12 @@ export function createFree4TalkBridge(handlers) {
         break;
       }
       case COMMAND.READY: {
-        if (!readyReceived) {
-          readyReceived = true;
-          connected = true;
-          handshakeCompleted = true;
-          clearFallbackTimer();
-          clearRetryTimers();
-          handlers.onReady?.();
-        }
+        readyReceived = true;
+        connected = true;
+        handshakeCompleted = true;
+        clearFallbackTimer();
+        clearRetryTimers();
+        handlers.onReady?.();
         break;
       }
       case COMMAND.MESSAGE: {

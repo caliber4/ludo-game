@@ -20,7 +20,7 @@ import {
   getRollStakes,
   isHomeUnlocked,
   isTokenShielded,
-} from './ludo-engine.js?v=20261222h';
+} from './ludo-engine.js?v=20261222l';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -147,14 +147,18 @@ const isPageHidden = () => Boolean(document.hidden);
 function nextFrame(cb) {
   let done = false;
   let timer = null;
+  let rafId = 0;
   const run = (stalled) => {
     if (done) return;
     done = true;
     window.clearTimeout(timer);
+    if (stalled && rafId && typeof window.cancelAnimationFrame === 'function') {
+      window.cancelAnimationFrame(rafId);
+    }
     cb(performance.now(), stalled);
   };
   timer = window.setTimeout(() => run(true), FRAME_STALL_MS);
-  window.requestAnimationFrame(() => run(false));
+  rafId = window.requestAnimationFrame(() => run(false));
 }
 
 export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
@@ -376,7 +380,9 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
   let animToken = 0;
   let rotation = 0;
   let calloutTimer = null;
+  let calloutExitTimer = null;
   let reactionTimer = null;
+  let reactionExitTimer = null;
   let shakeTimer = null;
   let confettiTimer = null;
 
@@ -405,7 +411,8 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
   };
 
   const spawnRipple = (x, y, colorHex, maxR = 0.72) => {
-    if (isReducedMotion()) return;
+    if (isReducedMotion() || isPageHidden()) return;
+    const token = animToken;
     const circle = el('circle', {
       cx: x,
       cy: y + 0.05,
@@ -419,6 +426,10 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
     const start = performance.now();
     const dur = 320;
     const tick = (now) => {
+      if (token !== animToken || isPageHidden()) {
+        circle.remove();
+        return;
+      }
       const t = Math.min(1, (now - start) / dur);
       const ease = 1 - Math.pow(1 - t, 3);
       circle.setAttribute('r', (0.22 + ease * (maxR - 0.22)).toFixed(3));
@@ -434,7 +445,8 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
   };
 
   const spawnBurst = (x, y, kind = 'capture', accentColor = '#EE1D17', level = 1) => {
-    if (isReducedMotion()) return;
+    if (isReducedMotion() || isPageHidden()) return;
+    const token = animToken;
     const count = kind === 'home' ? 14 : kind === 'safe' ? 8 : 6 + level * 4;
     const palette =
       kind === 'home'
@@ -472,6 +484,10 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
     const start = performance.now();
     const dur = kind === 'home' ? 680 : 460;
     const step = (now) => {
+      if (token !== animToken || isPageHidden()) {
+        for (const p of pieces) p.node.remove();
+        return;
+      }
       const t = Math.min(1, (now - start) / dur);
       const ease = 1 - Math.pow(1 - t, 3);
       for (const p of pieces) {
@@ -519,24 +535,26 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
       window.clearTimeout(calloutTimer);
       calloutTimer = null;
     }
+    if (calloutExitTimer !== null) {
+      window.clearTimeout(calloutExitTimer);
+      calloutExitTimer = null;
+    }
     calloutLayer.innerHTML = '';
   };
 
   const showCallout = (text, tone = 'neutral') => {
     if (!text) return;
-    if (calloutTimer !== null) {
-      window.clearTimeout(calloutTimer);
-      calloutTimer = null;
-    }
-    calloutLayer.innerHTML = '';
+    clearCallout();
     const pill = document.createElement('div');
     pill.className = `board-callout board-callout--${tone}`;
     pill.textContent = text;
     calloutLayer.appendChild(pill);
     const showMs = Math.min(3000, Math.max(1800, 1100 + text.length * 45));
     calloutTimer = window.setTimeout(() => {
+      calloutTimer = null;
       pill.classList.add('is-leaving');
-      window.setTimeout(() => {
+      calloutExitTimer = window.setTimeout(() => {
+        calloutExitTimer = null;
         if (pill.parentElement === calloutLayer) pill.remove();
       }, 280);
     }, showMs);
@@ -573,6 +591,10 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
       window.clearTimeout(reactionTimer);
       reactionTimer = null;
     }
+    if (reactionExitTimer !== null) {
+      window.clearTimeout(reactionExitTimer);
+      reactionExitTimer = null;
+    }
     reactionLayer.innerHTML = '';
     const pill = document.createElement('div');
     const yardAnchors = {
@@ -604,8 +626,10 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
     }
     reactionLayer.appendChild(pill);
     reactionTimer = window.setTimeout(() => {
+      reactionTimer = null;
       pill.classList.add('is-leaving');
-      window.setTimeout(() => {
+      reactionExitTimer = window.setTimeout(() => {
+        reactionExitTimer = null;
         if (pill.parentElement === reactionLayer) pill.remove();
       }, 280);
     }, 2400);
@@ -1365,6 +1389,18 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
     if (calloutTimer !== null) {
       window.clearTimeout(calloutTimer);
       calloutTimer = null;
+    }
+    if (calloutExitTimer !== null) {
+      window.clearTimeout(calloutExitTimer);
+      calloutExitTimer = null;
+    }
+    if (reactionTimer !== null) {
+      window.clearTimeout(reactionTimer);
+      reactionTimer = null;
+    }
+    if (reactionExitTimer !== null) {
+      window.clearTimeout(reactionExitTimer);
+      reactionExitTimer = null;
     }
     if (shakeTimer !== null) {
       window.clearTimeout(shakeTimer);

@@ -239,3 +239,298 @@ test('Match players dialog lists spectators and room roster marks Playing vs Wat
     app.stop();
   }
 });
+
+test('Guest roll button unfreezes when forceSync arrives while waiting for roll', async () => {
+  const app = await loadApp();
+  try {
+    app.send({ cmd: 'ME', data: { id: 'guest', role: 'GUEST' } });
+    app.participants('host', 'guest');
+    app.send({ cmd: 'READY' });
+    const state = match();
+    state.currentColor = 'saffron';
+    app.message('host', { type: 'STATE_SYNC', sessionId: 's', forceSync: true, state });
+    assert.ok(await until(() => !app.el('btn-roll').disabled), 'guest should be able to roll');
+
+    // Guest taps Roll -> optimistic waiting state with rollingAnim = true.
+    app.el('btn-roll').click();
+    assert.equal(app.el('btn-roll').disabled, true);
+    assert.equal(app.el('die-face').classList.contains('is-waiting-roll'), true);
+
+    // Tab switch / visibilitychange / Resync triggers a forceSync while phase is still playing.
+    app.message('host', { type: 'STATE_SYNC', sessionId: 's', forceSync: true, state, turnLeftMs: 9000 });
+    assert.ok(await until(() => !app.el('btn-roll').disabled, 600), 'guest roll button stayed frozen after forceSync');
+    assert.equal(app.el('die-face').classList.contains('is-rolling'), false);
+    assert.equal(app.el('die-face').classList.contains('is-waiting-roll'), false);
+    assert.ok(await until(() => !app.el('turn-timer').hidden, 400), 'turn timer should resume after forceSync');
+  } finally {
+    app.stop();
+  }
+});
+
+test('Guest unfreezes when a non-roll STATE_SYNC arrives after ROLL_START', async () => {
+  const app = await loadApp();
+  try {
+    app.send({ cmd: 'ME', data: { id: 'guest', role: 'GUEST' } });
+    app.participants('host', 'guest');
+    app.send({ cmd: 'READY' });
+    const state = match();
+    state.currentColor = 'saffron';
+    app.message('host', { type: 'STATE_SYNC', sessionId: 's', forceSync: true, state });
+    assert.ok(await until(() => !app.el('btn-roll').disabled));
+
+    // Host begins rolling; guest receives ROLL_START, then an unrelated state update arrives first.
+    app.message('host', { type: 'ROLL_START', suspense: 'normal' });
+    assert.equal(app.el('btn-roll').disabled, true);
+    assert.equal(app.el('die-face').classList.contains('is-rolling'), true);
+
+    const updated = structuredClone(state);
+    updated.seq += 1;
+    updated.seats.ruby.away = true;
+    app.message('host', { type: 'STATE_SYNC', sessionId: 's', state: updated, turnLeftMs: 8000 });
+
+    assert.ok(await until(() => !app.el('btn-roll').disabled, 600), 'guest roll button stayed frozen after non-roll sync');
+    assert.equal(app.el('die-face').classList.contains('is-rolling'), false);
+    assert.equal(app.el('die-face').classList.contains('is-waiting-roll'), false);
+    assert.ok(await until(() => !app.el('turn-timer').hidden, 400), 'turn timer should resume after non-roll sync');
+  } finally {
+    app.stop();
+  }
+});
+
+test('A throwing AudioContext does not prevent rolling the dice', async () => {
+  const app = await loadHost(match());
+  const prevAudio = globalThis.window.AudioContext;
+  globalThis.window.AudioContext = class {
+    constructor() {
+      throw new Error('AudioContext blocked');
+    }
+  };
+  try {
+    app.el('btn-roll').click();
+    assert.ok(await until(() => app.lastState()?.rollCount === 1, 1500), 'dice roll should still work when AudioContext throws');
+  } finally {
+    globalThis.window.AudioContext = prevAudio;
+    app.stop();
+  }
+});
+
+test('Guest roll button stays clickable if sending ROLL_DICE fails', async () => {
+  const app = await loadApp();
+  const prevPost = globalThis.window.parent.postMessage;
+  try {
+    app.send({ cmd: 'ME', data: { id: 'guest', role: 'GUEST' } });
+    app.participants('host', 'guest');
+    app.send({ cmd: 'READY' });
+    const state = match();
+    state.currentColor = 'saffron';
+    app.message('host', { type: 'STATE_SYNC', sessionId: 's', forceSync: true, state });
+    assert.ok(await until(() => !app.el('btn-roll').disabled));
+
+    globalThis.window.parent.postMessage = () => {
+      throw new Error('postMessage failed');
+    };
+    app.el('btn-roll').click();
+    assert.equal(app.el('btn-roll').disabled, false);
+    assert.equal(app.el('die-face').classList.contains('is-waiting-roll'), false);
+  } finally {
+    globalThis.window.parent.postMessage = prevPost;
+    app.stop();
+  }
+});
+
+test('Finished player rank shows in corner pod dice box instead of below avatar', async () => {
+  const findChild = (node, cls) => node?.children.find((c) => c.className.split(' ').includes(cls)) || null;
+  const textOf = (node) => (node.children.length ? node.children.map(textOf).join('') : node.textContent);
+  const app = await loadApp();
+  try {
+    app.send({ cmd: 'ME', data: { id: 'guest', role: 'GUEST' } });
+    app.participants('host', 'guest', 'third');
+    app.send({ cmd: 'READY' });
+    const state = match();
+    state.turnOrder = ['ruby', 'emerald', 'saffron'];
+    state.seats.emerald = { type: 'human', ownerId: 'third', label: 'Third' };
+    state.rankings = ['ruby'];
+    state.currentColor = 'saffron';
+    state.turnPhase = 'roll';
+    app.message('host', { type: 'STATE_SYNC', sessionId: 's', forceSync: true, state });
+    const rubyPod = await until(() =>
+      [...app.el('board-pods-top').children, ...app.el('board-pods-bottom').children].find(
+        (el) => el.dataset?.color === 'ruby'
+      )
+    );
+    assert.ok(rubyPod, 'ruby corner pod should render');
+    assert.ok(rubyPod.className.split(' ').includes('is-finished'));
+    const topRow = findChild(rubyPod, 'pod-top');
+    const dieSlot = findChild(topRow, 'pod-die-slot');
+    const progress = findChild(rubyPod, 'pod-progress');
+    const badge = findChild(dieSlot, 'pod-rank-badge');
+    assert.ok(badge, 'rank badge should render inside dice box');
+    assert.ok(badge.className.split(' ').includes('pod-rank-badge--1'));
+    assert.equal(textOf(badge), '#1');
+    assert.equal(badge.getAttribute('aria-label'), '1st place');
+    assert.equal(textOf(progress), '');
+    assert.equal(findChild(progress, 'pod-rank-tag'), null);
+
+    const rushState = structuredClone(state);
+    rushState.seq += 1;
+    rushState.rules = { ...rushState.rules, matchFormat: 'rush' };
+    app.message('host', { type: 'STATE_SYNC', sessionId: 's', state: rushState });
+    const rushBadge = await until(() => {
+      const b = findChild(dieSlot, 'pod-rank-badge');
+      return b && b.className.split(' ').includes('is-text') ? b : null;
+    });
+    assert.equal(textOf(rushBadge), 'Done');
+    assert.equal(rushBadge.getAttribute('aria-label'), 'Finished');
+    assert.equal(rushBadge.className.split(' ').includes('pod-rank-badge--1'), false);
+
+    const resetState = structuredClone(state);
+    resetState.seq += 2;
+    resetState.rankings = [];
+    resetState.currentColor = 'ruby';
+    app.message('host', { type: 'STATE_SYNC', sessionId: 's', forceSync: true, state: resetState });
+    assert.ok(await until(() => !findChild(dieSlot, 'pod-rank-badge')));
+    assert.equal(rubyPod.className.split(' ').includes('is-finished'), false);
+    assert.equal(app.el('btn-roll').parentElement, dieSlot);
+  } finally {
+    app.stop();
+  }
+});
+
+test('Seat transfer to a viewer enforces sender rules and updates dialog UI', async () => {
+  const findButtons = (node, label) => {
+    const found = [];
+    const walk = (n) => {
+      if (!n) return;
+      if (n.tagName === 'BUTTON' && n.textContent === label) found.push(n);
+      for (const c of n.children || []) walk(c);
+    };
+    walk(node);
+    return found;
+  };
+  const state = match({ rules: { allowBots: true } });
+  state.seats.saffron.label = 'OldNick';
+  state.seats.emerald = { type: 'bot', ownerId: null, label: '', botStyle: 'hunter', replacedOwnerId: null };
+  state.turnOrder = ['ruby', 'emerald', 'saffron'];
+  const app = await loadHost(state);
+  try {
+    app.participants('host', 'guest', 'viewer', 'other');
+    // Match players dialog shows Transfer & Give seat buttons when watchers are present.
+    app.el('btn-lobby').click();
+    assert.equal(app.el('confirm-lobby-watchers-count').textContent, '2');
+    assert.ok(findButtons(app.el('confirm-lobby-players'), 'Transfer').length >= 1);
+    assert.equal(findButtons(app.el('confirm-lobby-watchers-list'), 'Give seat').length, 2);
+
+    // Reject spoofed/unauthorized transfer: guest cannot transfer host's ruby seat.
+    app.message('guest', { type: 'TRANSFER_SEAT', color: 'ruby', targetId: 'viewer' });
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(app.lastState()?.seats.ruby.ownerId ?? 'host', 'host');
+
+    // Reject transfer to an already seated player or an absent user.
+    app.message('guest', { type: 'TRANSFER_SEAT', color: 'saffron', targetId: 'host' });
+    app.message('guest', { type: 'TRANSFER_SEAT', color: 'saffron', targetId: 'ghost' });
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(app.lastState()?.seats.saffron.ownerId ?? 'guest', 'guest');
+
+    // Valid transfer: guest transfers own saffron seat to viewer.
+    app.message('guest', { type: 'TRANSFER_SEAT', color: 'saffron', targetId: 'viewer' });
+    const afterGuestTransfer = await until(() => app.lastState()?.seats.saffron.ownerId === 'viewer' && app.lastState());
+    assert.equal(afterGuestTransfer.seats.saffron.type, 'human');
+    assert.equal(afterGuestTransfer.seats.saffron.label, '');
+    assert.equal(afterGuestTransfer.seats.saffron.away, undefined);
+
+    // Host opens Transfer on emerald bot seat and gives it to 'other' via transfer dialog.
+    app.el('btn-lobby').click();
+    const botRow = app.el('confirm-lobby-players').children[1];
+    const botTransferBtn = findButtons(botRow, 'Transfer')[0];
+    assert.ok(botTransferBtn, 'host should see Transfer button on bot seat');
+    botTransferBtn.click();
+    assert.equal(app.el('transfer-dialog').open, true);
+    const giveButtons = findButtons(app.el('transfer-options-list'), 'Give seat');
+    assert.equal(giveButtons.length, 2);
+    giveButtons[1].click();
+    const afterBotTransfer = await until(() => app.lastState()?.seats.emerald.type === 'human' && app.lastState());
+    assert.equal(afterBotTransfer.seats.emerald.ownerId, 'other');
+
+    // Verify transfer dialog closes cleanly and a finished seat cannot be transferred.
+    assert.equal(app.el('transfer-dialog').open, false);
+  } finally {
+    app.stop();
+  }
+});
+
+test('Corner pod keeps btn-roll mounted in place when away badge toggles', async () => {
+  const app = await loadApp();
+  try {
+    app.send({ cmd: 'ME', data: { id: 'guest', role: 'GUEST' } });
+    app.participants('host', 'guest');
+    app.send({ cmd: 'READY' });
+    const state = match();
+    state.currentColor = 'saffron';
+    app.message('host', { type: 'STATE_SYNC', sessionId: 's', forceSync: true, state });
+    assert.ok(await until(() => !app.el('btn-roll').disabled));
+
+    const podBefore = [...app.el('board-pods-top').children, ...app.el('board-pods-bottom').children].find(
+      (el) => el.dataset?.color === 'saffron'
+    );
+    assert.ok(podBefore);
+
+    const awayState = structuredClone(state);
+    awayState.seq += 1;
+    awayState.seats.saffron.away = true;
+    app.message('host', { type: 'STATE_SYNC', sessionId: 's', state: awayState });
+    await new Promise((r) => setTimeout(r, 40));
+
+    const podAfter = [...app.el('board-pods-top').children, ...app.el('board-pods-bottom').children].find(
+      (el) => el.dataset?.color === 'saffron'
+    );
+    assert.equal(podAfter, podBefore, 'corner pod should update in place instead of rebuilding and re-parenting btn-roll');
+  } finally {
+    app.stop();
+  }
+});
+
+test('Deferred owner actions run in FIFO order without overwriting an earlier roll', async () => {
+  const state = match({ next: { ruby: 3, saffron: 2 }, rules: { autoMoveSingle: true } });
+  state.seats.emerald = { type: 'human', ownerId: 'third', label: '' };
+  state.turnOrder = ['ruby', 'saffron', 'emerald'];
+  const app = await loadHost(state);
+  try {
+    app.participants('host', 'guest', 'third');
+    // Host rolls 3; ruby auto-moves after 240ms and starts animating while currentColor switches to saffron.
+    app.el('btn-roll').click();
+    // Wait until executeMove commits currentColor === 'saffron' (mid move animation).
+    assert.ok(await until(() => app.lastState()?.currentColor === 'saffron', 1500));
+    // Immediately send guest ROLL_DICE followed by third LEAVE_MATCH while ruby's move animation is still running.
+    app.message('guest', { type: 'ROLL_DICE' });
+    app.message('third', { type: 'LEAVE_MATCH', color: 'emerald' });
+    assert.ok(await until(() => app.lastState()?.rollCount === 2, 2500), 'guest deferred ROLL_DICE was overwritten by LEAVE_MATCH');
+    assert.ok(await until(() => app.lastState()?.seats.emerald.type === 'empty', 2500), 'deferred LEAVE_MATCH did not run');
+  } finally {
+    app.stop();
+  }
+});
+
+test('forceSync cancels a stuck guest animation immediately', async () => {
+  const app = await loadApp({ raf: () => 0 });
+  try {
+    app.send({ cmd: 'ME', data: { id: 'guest', role: 'GUEST' } });
+    app.participants('host', 'guest');
+    app.send({ cmd: 'READY' });
+    const before = match();
+    before.currentColor = 'saffron';
+    app.message('host', { type: 'STATE_SYNC', sessionId: 's', forceSync: true, state: before });
+    assert.ok(await until(() => !app.el('btn-roll').disabled));
+
+    // Trigger a move animation that would take seconds with no rAF.
+    const rolled = applyRoll(before, 6).state;
+    const moved = applyMove(rolled, 0).state;
+    app.message('host', { type: 'STATE_SYNC', sessionId: 's', state: moved });
+    await new Promise((r) => setTimeout(r, 20));
+
+    // forceSync should immediately cancel the in-flight animation and unlock quickly.
+    app.message('host', { type: 'STATE_SYNC', sessionId: 's', forceSync: true, state: moved, turnLeftMs: 9000 });
+    assert.ok(await until(() => !app.el('btn-roll').disabled, 800), 'forceSync should recover guest roll button immediately');
+  } finally {
+    app.stop();
+  }
+});

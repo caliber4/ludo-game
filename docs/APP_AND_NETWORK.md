@@ -30,6 +30,7 @@ Covers `js/app.js` (`3668` lines), `js/free4talk.js` (`338` lines), and `js/soun
 | Guest -> Owner | `RENAME_SEAT` | TCP | Lobby only; sanitizes and sets `seat.label` on own seat (max 16 chars) |
 | Guest -> Owner | `RECLAIM_SEAT` | TCP | Playing only; reclaims bot seat where `replacedOwnerId === from` |
 | Guest -> Owner | `HAND_TO_BOT` | TCP | Playing only, `isBotsEnabled()`; hands own seat to bot (`reason: 'voluntary'`) |
+| Guest -> Owner | `TRANSFER_SEAT` | TCP | Playing only; `{ color, targetId }` transfers own unfinished seat to a present, unseated viewer (host may also transfer bot/away seats locally) |
 | Guest -> Owner | `ROLL_DICE` | TCP | Playing + `turnPhase === 'roll'`; deferred via `runOrDeferOwnerTurnAction` if animating |
 | Guest -> Owner | `MOVE_TOKEN` | TCP | Playing + `turnPhase === 'move'`, valid `tokenIndex` `0..3` |
 | Owner -> Guest | `STATE_SYNC` | TCP | `{ sessionId, forceSync, state: sanitizeStateForGuest(app.state), history, turnLeftMs, rushLeftMs }` (milliseconds remaining, so device clocks do not matter) |

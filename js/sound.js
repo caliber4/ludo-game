@@ -26,6 +26,8 @@ export function createSoundEngine() {
   let activeShake = null;
   const buffers = new Map();
   const loading = new Map();
+  const retryAfter = new Map();
+  const RETRY_COOLDOWN_MS = 15_000;
 
   const isEffectivelyMuted = () => userMuted || minimizedMuted;
 
@@ -37,24 +39,30 @@ export function createSoundEngine() {
 
   const ensureContext = () => {
     if (isEffectivelyMuted()) return null;
-    if (!ctx) {
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      if (!AudioCtx) return null;
-      ctx = new AudioCtx();
-      masterGain = ctx.createGain();
-      masterGain.gain.value = volumeLevel;
-      masterGain.connect(ctx.destination);
+    try {
+      if (!ctx) {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return null;
+        ctx = new AudioCtx();
+        masterGain = ctx.createGain();
+        masterGain.gain.value = volumeLevel;
+        masterGain.connect(ctx.destination);
+      }
+      syncMasterGain();
+      if (ctx.state === 'suspended') {
+        ctx.resume().catch(() => {});
+      }
+      return ctx;
+    } catch {
+      return null;
     }
-    syncMasterGain();
-    if (ctx.state === 'suspended') {
-      ctx.resume().catch(() => {});
-    }
-    return ctx;
   };
 
-  const loadBuffer = async (key) => {
+  const loadBuffer = async (key, { force = false } = {}) => {
     if (buffers.has(key)) return buffers.get(key);
     if (loading.has(key)) return loading.get(key);
+    const nextTry = retryAfter.get(key) || 0;
+    if (!force && nextTry && Date.now() < nextTry) return null;
     const url = CLIP_FILES[key];
     if (!url || !ctx) return null;
 
@@ -62,11 +70,17 @@ export function createSoundEngine() {
       .then((res) => (res.ok ? res.arrayBuffer() : null))
       .then((arr) => (arr && ctx ? ctx.decodeAudioData(arr) : null))
       .then((buf) => {
-        if (buf) buffers.set(key, buf);
+        if (buf) {
+          buffers.set(key, buf);
+          retryAfter.delete(key);
+        } else {
+          retryAfter.set(key, Date.now() + RETRY_COOLDOWN_MS);
+        }
         loading.delete(key);
         return buf;
       })
       .catch(() => {
+        retryAfter.set(key, Date.now() + RETRY_COOLDOWN_MS);
         loading.delete(key);
         return null;
       });
@@ -74,11 +88,11 @@ export function createSoundEngine() {
     return promise;
   };
 
-  const preloadAll = () => {
+  const preloadAll = ({ force = false } = {}) => {
     if (isEffectivelyMuted() || buffers.size >= Object.keys(CLIP_FILES).length) return;
     if (!ensureContext()) return;
     Object.keys(CLIP_FILES).forEach((key) => {
-      loadBuffer(key);
+      loadBuffer(key, { force });
     });
   };
 
@@ -155,7 +169,7 @@ export function createSoundEngine() {
         if (ctx && ctx.state === 'suspended') {
           ctx.resume().catch(() => {});
         }
-        preloadAll();
+        preloadAll({ force: true });
       }
     },
 
@@ -168,7 +182,7 @@ export function createSoundEngine() {
         if (ctx && ctx.state === 'suspended') {
           ctx.resume().catch(() => {});
         }
-        preloadAll();
+        preloadAll({ force: true });
       }
     },
 

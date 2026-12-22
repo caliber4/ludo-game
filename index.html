@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
     <title>Ludo Pro for Free4Talk</title>
-    <link rel="icon" type="image/png" href="./icon.png?v=20261222h" />
-    <link rel="stylesheet" href="./styles.css?v=20261222h" />
+    <link rel="icon" type="image/png" href="./icon.png?v=20261222l" />
+    <link rel="stylesheet" href="./styles.css?v=20261222l" />
   </head>
   <body>
     <a class="skip-link" href="#board-heading">Skip to board</a>
@@ -552,8 +552,20 @@
       </div>
     </dialog>
 
+    <dialog class="app-dialog" id="transfer-dialog" aria-labelledby="transfer-title">
+      <div class="dialog-body">
+        <h2 class="dialog-title" id="transfer-title">Transfer seat</h2>
+        <p class="dialog-sub" id="transfer-sub">Choose a viewer to take over this seat.</p>
+        <ul class="lobby-watchers-list transfer-options-list" id="transfer-options-list"></ul>
+        <div class="dialog-actions">
+          <button type="button" class="primary-btn" id="btn-transfer-yes" hidden>Transfer seat</button>
+          <button type="button" class="secondary-btn" id="btn-transfer-no">Cancel</button>
+        </div>
+      </div>
+    </dialog>
+
     <div class="sr-only" id="live-announcer" aria-live="polite" aria-atomic="true"></div>
 
-    <script type="module" src="./js/app.js?v=20261222h"></script>
+    <script type="module" src="./js/app.js?v=20261222l"></script>
   </body>
 </html>

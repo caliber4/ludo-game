@@ -29,11 +29,11 @@ import {
   removePlayer,
   chooseBotMove,
   activeSeatColors,
-} from './ludo-engine.js?v=20261222h';
-import { createBoardRenderer } from './ui-board.js?v=20261222h';
-import { createFree4TalkBridge, ROLE, DISPLAY_MODE } from './free4talk.js?v=20261222h';
-import { createSoundEngine } from './sound.js?v=20261222h';
-import { createDiceRenderer } from './dice-canvas.js?v=20261222h';
+} from './ludo-engine.js?v=20261222l';
+import { createBoardRenderer } from './ui-board.js?v=20261222l';
+import { createFree4TalkBridge, ROLE, DISPLAY_MODE } from './free4talk.js?v=20261222l';
+import { createSoundEngine } from './sound.js?v=20261222l';
+import { createDiceRenderer } from './dice-canvas.js?v=20261222l';
 
 const STORAGE_THEME = 'royal_ludo_theme';
 const STORAGE_MUTED = 'royal_ludo_muted';
@@ -297,6 +297,12 @@ const dom = {
   leaveSub: document.getElementById('leave-sub'),
   btnLeaveYes: document.getElementById('btn-leave-yes'),
   btnLeaveNo: document.getElementById('btn-leave-no'),
+  transferDialog: document.getElementById('transfer-dialog'),
+  transferTitle: document.getElementById('transfer-title'),
+  transferSub: document.getElementById('transfer-sub'),
+  transferOptionsList: document.getElementById('transfer-options-list'),
+  btnTransferYes: document.getElementById('btn-transfer-yes'),
+  btnTransferNo: document.getElementById('btn-transfer-no'),
   liveAnnouncer: document.getElementById('live-announcer'),
 };
 
@@ -348,6 +354,7 @@ const app = {
   rematchReady: new Set(),
   pendingRemoveColor: null,
   pendingLeaveColor: null,
+  pendingTransfer: null,
   hasRolledOnce: (() => {
     try {
       return localStorage.getItem(STORAGE_ROLLED_ONCE) === '1';
@@ -394,7 +401,7 @@ const app = {
   lastQueuedSyncPhase: '',
   lastProcessedRollKey: '',
   rollRecoveryTimer: null,
-  deferredOwnerAction: null,
+  deferredOwnerActions: [],
   lastReactionSentAt: 0,
   reactionCooldownByPeer: new Map(),
 };
@@ -645,7 +652,7 @@ function clearTimers() {
   app.diceRollToken += 1;
   app.rollingAnim = false;
   app.guestReceivedRollStart = false;
-  dom.dieFace.classList.remove('is-rolling');
+  dom.dieFace.classList.remove('is-rolling', 'is-waiting-roll');
   if (app.botTimer !== null) {
     window.clearTimeout(app.botTimer);
     app.botTimer = null;
@@ -663,9 +670,9 @@ function cancelAnimations() {
   app.moveAnimToken += 1;
   app.rollingAnim = false;
   app.guestReceivedRollStart = false;
-  app.deferredOwnerAction = null;
+  app.deferredOwnerActions = [];
   clearRollRecoveryTimer();
-  dom.dieFace.classList.remove('is-rolling', 'is-six', 'is-miss');
+  dom.dieFace.classList.remove('is-rolling', 'is-waiting-roll', 'is-six', 'is-miss');
   board.cancelAnimation();
 }
 
@@ -753,8 +760,11 @@ function updateTurnTimerBar() {
   }
 
   if (remainMs <= 0) {
+    if (isAuthority() && app.state.phase === 'playing' && (app.rollingAnim || board.isAnimating())) {
+      return;
+    }
     stopTurnTimer();
-    if (!isAuthority() || app.state.phase !== 'playing' || app.rollingAnim || board.isAnimating()) {
+    if (!isAuthority() || app.state.phase !== 'playing') {
       return;
     }
     const color = app.state.currentColor;
@@ -802,7 +812,7 @@ function startGuestRollRecovery() {
     if (app.mode !== 'f4t' || isAuthority()) return;
     app.rollingAnim = false;
     app.guestReceivedRollStart = false;
-    dom.dieFace.classList.remove('is-rolling');
+    dom.dieFace.classList.remove('is-rolling', 'is-waiting-roll');
     renderAll();
     const ownerId = findOwnerId();
     if (ownerId) {
@@ -1211,6 +1221,25 @@ function syncNormalizedParticipants() {
     }
   }
   app.participants = list;
+  pruneIframeCache();
+}
+
+function pruneIframeCache() {
+  if (iframeCache.size === 0) return;
+  const keepIds = getPresentParticipantIds();
+  for (const c of COLORS) {
+    const seat = app.state.seats[c];
+    if (seat?.ownerId) keepIds.add(seat.ownerId);
+    if (seat?.replacedOwnerId) keepIds.add(seat.replacedOwnerId);
+  }
+  if (app.champion?.ownerId) keepIds.add(app.champion.ownerId);
+  for (const key of [...iframeCache.keys()]) {
+    const parts = key.split(':');
+    const id = parts[1];
+    if (id && !keepIds.has(id)) {
+      iframeCache.delete(key);
+    }
+  }
 }
 
 function getPresentParticipantIds() {
@@ -1294,6 +1323,7 @@ function syncF4tPresenceAndSeats() {
         changed = true;
       }
     } else if (app.state.phase === 'playing' && app.participantsReceived) {
+      let reclaimedAny = false;
       for (const color of COLORS) {
         const seat = app.state.seats[color];
         if (!seat) continue;
@@ -1311,8 +1341,16 @@ function syncF4tPresenceAndSeats() {
           if (presentIds.has(seat.replacedOwnerId) && !app.lastPresentIds.has(seat.replacedOwnerId)) {
             reclaimSeatFromBot(color, seat.replacedOwnerId);
             rejoinedIds.push(seat.replacedOwnerId);
+            reclaimedAny = true;
           }
         }
+      }
+      if (reclaimedAny && !changed) {
+        app.lastPresentIds = new Set(presentIds);
+        if (rejoinedIds.length > 0) {
+          broadcastState({ forceSync: true, targetIds: rejoinedIds });
+        }
+        return;
       }
     }
     app.lastPresentIds = new Set(presentIds);
@@ -1341,7 +1379,7 @@ function syncF4tPresenceAndSeats() {
       stopRushTimer();
       app.rollingAnim = false;
       app.guestReceivedRollStart = false;
-      dom.dieFace.classList.remove('is-rolling');
+      dom.dieFace.classList.remove('is-rolling', 'is-waiting-roll');
       app.lastQueuedSyncSeq = -1;
       app.lastQueuedSyncPhase = '';
       showNotice('');
@@ -1411,7 +1449,7 @@ function executeRemovePlayer(color, { reason = 'removed' } = {}) {
   if (!isAuthority() || app.state.phase !== 'playing') return;
   // Let a roll or move in progress finish first; it belongs to the current state.
   if (app.rollingAnim || board.isAnimating()) {
-    app.deferredOwnerAction = () => executeRemovePlayer(color, { reason });
+    enqueueDeferredOwnerAction(() => executeRemovePlayer(color, { reason }));
     return;
   }
   const seat = app.state.seats[color];
@@ -1515,7 +1553,7 @@ const bridge = createFree4TalkBridge({
       clearRollRecoveryTimer();
       app.rollingAnim = false;
       app.guestReceivedRollStart = false;
-      dom.dieFace.classList.remove('is-rolling');
+      dom.dieFace.classList.remove('is-rolling', 'is-waiting-roll');
       scheduleAutomation();
       broadcastState();
     }
@@ -1542,6 +1580,7 @@ const bridge = createFree4TalkBridge({
       if (dom.confirmLobbyDialog.open) dom.confirmLobbyDialog.close();
       if (dom.removeDialog.open) dom.removeDialog.close();
       if (dom.leaveDialog.open) dom.leaveDialog.close();
+      if (dom.transferDialog?.open) dom.transferDialog.close();
     } else {
       renderAll();
     }
@@ -1600,6 +1639,7 @@ function updateConnectionLabel() {
 function handleOwnerMessage(from, msg) {
   // Always trust `from` from Free4Talk postMessage, never any sender ID inside `msg`.
   if (msg.type === 'HELLO_REQUEST') {
+    let clearedAway = false;
     if (app.state.phase === 'playing') {
       for (const color of COLORS) {
         const seat = app.state.seats[color];
@@ -1611,11 +1651,18 @@ function handleOwnerMessage(from, msg) {
         if (seat.type === 'human' && seat.ownerId === from && seat.away) {
           markSeatBack(color);
           app.state.seq += 1;
-          scheduleAutomation();
-          renderAll();
-          broadcastState();
+          clearedAway = true;
         }
       }
+    }
+    if (clearedAway) {
+      scheduleAutomation();
+      renderAll();
+      const others = getOtherParticipants().filter((id) => id !== from);
+      if (others.length > 0) {
+        broadcastState({ targetIds: others });
+      }
+      saveHostMatchSnapshot();
     }
     bridge.sendTcp(from, buildSyncMessage(true));
     return;
@@ -1711,9 +1758,16 @@ function handleOwnerMessage(from, msg) {
     return;
   }
 
+  if (msg.type === 'TRANSFER_SEAT' && app.state.phase === 'playing') {
+    const { color, targetId } = msg;
+    if (!COLORS.includes(color) || typeof targetId !== 'string' || !targetId) return;
+    transferSeatToViewer(color, targetId, { actorId: from });
+    return;
+  }
+
   const runOrDeferOwnerTurnAction = (fn) => {
     if (app.rollingAnim || board.isAnimating()) {
-      app.deferredOwnerAction = fn;
+      enqueueDeferredOwnerAction(fn);
     } else {
       fn();
     }
@@ -1805,6 +1859,7 @@ function handleGuestMessage(from, msg) {
     stopTurnTimer();
     app.rollingAnim = true;
     app.guestReceivedRollStart = true;
+    dom.btnRoll.disabled = true;
     dom.dieFace.classList.remove('is-six', 'is-miss');
     dom.dieFace.classList.add('is-rolling');
     sound.playDiceShake(msg.suspense || 'normal');
@@ -1813,7 +1868,6 @@ function handleGuestMessage(from, msg) {
   }
 
   if (msg.type === 'STATE_SYNC' && msg.state && typeof msg.state === 'object') {
-    clearHelloRetryTimers();
     const incoming = msg.state;
     const isForceSync = Boolean(msg.forceSync);
     const incomingSessionId = typeof msg.sessionId === 'string' ? msg.sessionId : '';
@@ -1835,7 +1889,11 @@ function handleGuestMessage(from, msg) {
     ) {
       return;
     }
+    clearHelloRetryTimers();
     const skipStaleAnim = isForceSync && (incoming.seq <= app.lastQueuedSyncSeq || app.rollingAnim || board.isAnimating());
+    if (isNewHostSession || skipStaleAnim) {
+      cancelAnimations();
+    }
     if (incomingSessionId) {
       app.lastSyncedSessionId = incomingSessionId;
     }
@@ -1855,7 +1913,9 @@ function handleGuestMessage(from, msg) {
       .catch(() => {
         clearRollRecoveryTimer();
         app.rollingAnim = false;
-        dom.dieFace.classList.remove('is-rolling');
+        app.guestReceivedRollStart = false;
+        dom.dieFace.classList.remove('is-rolling', 'is-waiting-roll');
+        renderAll();
       });
   }
 }
@@ -1890,6 +1950,10 @@ async function applyGuestStateSync(incoming, historyCopy, syncedTurnEndsAt, isNe
   if (incoming.phase === 'lobby' && dom.confirmLobbyDialog.open) {
     dom.confirmLobbyDialog.close();
   }
+  if (incoming.phase !== 'playing' && dom.transferDialog?.open) {
+    app.pendingTransfer = null;
+    dom.transferDialog.close();
+  }
 
   const ev = incoming.lastEvent;
   const isRollEventType =
@@ -1909,13 +1973,30 @@ async function applyGuestStateSync(incoming, historyCopy, syncedTurnEndsAt, isNe
     app.lastProcessedRollKey = rollKey;
     const quickFinish = Boolean(app.guestReceivedRollStart);
     app.guestReceivedRollStart = false;
-    await runDiceTumble(ev.dice, ev.type, quickFinish, ev.suspense || 'normal', ev.nearMiss || null);
+    let rollGuardTimer = null;
+    try {
+      await Promise.race([
+        runDiceTumble(ev.dice, ev.type, quickFinish, ev.suspense || 'normal', ev.nearMiss || null),
+        new Promise((resolve) => {
+          rollGuardTimer = window.setTimeout(() => {
+            app.diceRollToken += 1;
+            diceCanvas?.cancel();
+            app.rollingAnim = false;
+            dom.dieFace.classList.remove('is-rolling', 'is-waiting-roll');
+            resolve(false);
+          }, 3000);
+        }),
+      ]);
+    } finally {
+      if (rollGuardTimer !== null) window.clearTimeout(rollGuardTimer);
+    }
   } else {
-    if (app.rollingAnim && incoming.phase !== 'playing') {
+    if (app.rollingAnim || app.guestReceivedRollStart) {
       app.rollingAnim = false;
       app.guestReceivedRollStart = false;
-      dom.dieFace.classList.remove('is-rolling');
-    } else if (isInitialGuestSync && isRollEventType) {
+    }
+    dom.dieFace.classList.remove('is-rolling', 'is-waiting-roll');
+    if (isInitialGuestSync && isRollEventType) {
       app.lastProcessedRollKey = rollKey;
     }
     if (!isInitialGuestSync && nextMove && nextMove.seq > prevMoveSeq && incoming.phase !== 'lobby') {
@@ -2076,63 +2157,69 @@ async function runDiceTumble(finalValue, outcomeType = 'rolled', quickFinish = f
     sound.playDiceLand(finalValue, { suppressSixChime: outcomeType === 'triple_six' });
   };
 
-  if (diceCanvas) {
-    const isTense = suspense === 'high' || suspense === 'clutch';
-    const tossMs = quickFinish ? (isTense ? 200 : 160) : { high: 270, clutch: 300 }[suspense] || 230;
-    const ok = await diceCanvas.roll(finalValue, {
-      durationMs: tossMs,
-      isSix: finalValue === 6 && outcomeType !== 'triple_six',
-      isMiss: outcomeType === 'triple_six' || outcomeType === 'no_moves',
-      reduced,
-      onImpact: playLandOnce,
-    });
-    if (!ok || token !== app.diceRollToken) return false;
-  } else if (!reduced) {
-    await new Promise((r) => window.setTimeout(r, quickFinish ? 160 : 230));
-  }
+  try {
+    if (diceCanvas) {
+      const isTense = suspense === 'high' || suspense === 'clutch';
+      const tossMs = quickFinish ? (isTense ? 200 : 160) : { high: 270, clutch: 300 }[suspense] || 230;
+      const ok = await diceCanvas.roll(finalValue, {
+        durationMs: tossMs,
+        isSix: finalValue === 6 && outcomeType !== 'triple_six',
+        isMiss: outcomeType === 'triple_six' || outcomeType === 'no_moves',
+        reduced,
+        onImpact: playLandOnce,
+      });
+      if (!ok || token !== app.diceRollToken) return false;
+    } else if (!reduced) {
+      await new Promise((r) => window.setTimeout(r, quickFinish ? 160 : 230));
+    }
 
-  if (token !== app.diceRollToken) return false;
+    if (token !== app.diceRollToken) return false;
 
-  playLandOnce();
-  app.displayDice = finalValue;
-  dom.dieFace.classList.remove('is-rolling', 'is-cube-active');
-  setDieFaceValue(finalValue);
-  dom.turnStatus.textContent = `Rolled ${finalValue}`;
+    playLandOnce();
+    app.displayDice = finalValue;
+    dom.dieFace.classList.remove('is-rolling', 'is-cube-active');
+    setDieFaceValue(finalValue);
+    dom.turnStatus.textContent = `Rolled ${finalValue}`;
 
-  if (outcomeType === 'triple_six') {
-    sound.playForfeit();
-    board.showCallout('Three 6s. Turn lost', 'miss');
-    await new Promise((r) => window.setTimeout(r, reduced ? 120 : 220));
-  } else if (outcomeType === 'no_moves') {
-    if (nearMiss) {
+    if (outcomeType === 'triple_six') {
+      sound.playForfeit();
+      board.showCallout('Three 6s. Turn lost', 'miss');
+      await new Promise((r) => window.setTimeout(r, reduced ? 120 : 220));
+    } else if (outcomeType === 'no_moves') {
+      if (nearMiss) {
+        sound.playNearMiss();
+        board.showCallout(nearMiss.kind === 'match_point' ? 'Missed win by 1!' : 'Missed capture by 1!', 'miss');
+      } else {
+        board.showCallout(`${finalValue}: no moves`, 'miss');
+      }
+      await new Promise((r) => window.setTimeout(r, reduced ? 100 : 180));
+    } else if (finalValue === 6) {
+      const isDoubleSix = app.state.consecutiveSixes === 2;
+      board.showCallout(isDoubleSix ? 'Double 6! Roll again' : '6! Roll again', 'six');
+      await new Promise((r) => window.setTimeout(r, reduced ? 60 : isDoubleSix ? 160 : 100));
+    } else if (nearMiss) {
       sound.playNearMiss();
       board.showCallout(nearMiss.kind === 'match_point' ? 'Missed win by 1!' : 'Missed capture by 1!', 'miss');
+      await new Promise((r) => window.setTimeout(r, reduced ? 60 : 140));
     } else {
-      board.showCallout(`${finalValue}: no moves`, 'miss');
+      await new Promise((r) => window.setTimeout(r, reduced ? 20 : 60));
     }
-    await new Promise((r) => window.setTimeout(r, reduced ? 100 : 180));
-  } else if (finalValue === 6) {
-    const isDoubleSix = app.state.consecutiveSixes === 2;
-    board.showCallout(isDoubleSix ? 'Double 6! Roll again' : '6! Roll again', 'six');
-    await new Promise((r) => window.setTimeout(r, reduced ? 60 : isDoubleSix ? 160 : 100));
-  } else if (nearMiss) {
-    sound.playNearMiss();
-    board.showCallout(nearMiss.kind === 'match_point' ? 'Missed win by 1!' : 'Missed capture by 1!', 'miss');
-    await new Promise((r) => window.setTimeout(r, reduced ? 60 : 140));
-  } else {
-    await new Promise((r) => window.setTimeout(r, reduced ? 20 : 60));
-  }
 
-  if (token !== app.diceRollToken) {
-    return false;
-  }
-  app.rollingAnim = false;
-  window.setTimeout(() => {
-    if (token === app.diceRollToken) {
-      dom.dieFace.classList.remove('is-six', 'is-miss', 'is-land');
+    if (token !== app.diceRollToken) {
+      return false;
     }
-  }, 420);
-  return true;
+    window.setTimeout(() => {
+      if (token === app.diceRollToken) {
+        dom.dieFace.classList.remove('is-six', 'is-miss', 'is-land');
+      }
+    }, 420);
+    return true;
+  } finally {
+    if (token === app.diceRollToken) {
+      app.rollingAnim = false;
+      dom.dieFace.classList.remove('is-rolling', 'is-waiting-roll');
+    }
+  }
 }
 
 function maybePlayTurnAlert() {
@@ -2160,12 +2247,11 @@ function handleRollRequest() {
 
   if (app.mode === 'f4t' && !isAuthority()) {
     const ownerId = findOwnerId();
-    if (ownerId) {
+    if (ownerId && bridge.sendTcp(ownerId, { type: 'ROLL_DICE' })) {
       stopTurnTimer();
       app.rollingAnim = true;
       dom.btnRoll.disabled = true;
       dom.dieFace.classList.add('is-rolling', 'is-waiting-roll');
-      bridge.sendTcp(ownerId, { type: 'ROLL_DICE' });
       startGuestRollRecovery();
     }
     return;
@@ -2187,9 +2273,8 @@ function handleMoveRequest(tokenIndex) {
 
   if (app.mode === 'f4t' && !isAuthority()) {
     const ownerId = findOwnerId();
-    if (ownerId) {
+    if (ownerId && bridge.sendTcp(ownerId, { type: 'MOVE_TOKEN', tokenIndex })) {
       stopTurnTimer();
-      bridge.sendTcp(ownerId, { type: 'MOVE_TOKEN', tokenIndex });
       startGuestRollRecovery();
     }
     return;
@@ -2248,9 +2333,9 @@ function commitRolledState(rolled) {
 
 async function executeRoll() {
   if (app.rollingAnim || board.isAnimating()) return;
-  clearTimers();
   const res = applyRoll(app.state);
   if (res.error) return;
+  clearTimers();
   // Save the result before showing it, so refreshing mid-roll cannot buy a new number.
   saveHostMatchSnapshot(res.state);
   const suspense = res.event?.suspense || 'normal';
@@ -2280,20 +2365,30 @@ async function executeRoll() {
   flushDeferredOwnerAction();
 }
 
+function enqueueDeferredOwnerAction(fn) {
+  if (!Array.isArray(app.deferredOwnerActions)) {
+    app.deferredOwnerActions = [];
+  }
+  if (app.deferredOwnerActions.length >= 8) {
+    app.deferredOwnerActions.shift();
+  }
+  app.deferredOwnerActions.push(fn);
+}
+
 function flushDeferredOwnerAction() {
-  const deferred = app.deferredOwnerAction;
-  if (deferred && !app.rollingAnim && !board.isAnimating()) {
-    app.deferredOwnerAction = null;
-    deferred();
+  if (!Array.isArray(app.deferredOwnerActions)) return;
+  while (app.deferredOwnerActions.length > 0 && !app.rollingAnim && !board.isAnimating()) {
+    const next = app.deferredOwnerActions.shift();
+    next();
   }
 }
 
 async function executeMove(tokenIndex) {
   if (app.rollingAnim || board.isAnimating()) return;
-  clearTimers();
-  board.clearCallout();
   const res = applyMove(app.state, tokenIndex);
   if (res.error) return;
+  clearTimers();
+  board.clearCallout();
   const ev = res.event;
 
   app.state = res.state;
@@ -2339,18 +2434,28 @@ function scheduleAutomation() {
   }
   if (seat.type === 'bot') {
     if (app.state.turnPhase === 'roll') {
-      app.botTimer = window.setTimeout(() => {
-        if (isAuthority() && app.state.phase === 'playing' && app.state.turnPhase === 'roll') {
-          executeRoll();
+      const runBotRoll = () => {
+        if (!isAuthority() || app.state.phase !== 'playing' || app.state.turnPhase !== 'roll') return;
+        if (app.state.seats[app.state.currentColor]?.type !== 'bot') return;
+        if (app.rollingAnim || board.isAnimating()) {
+          app.botTimer = window.setTimeout(runBotRoll, 120);
+          return;
         }
-      }, 320);
+        executeRoll();
+      };
+      app.botTimer = window.setTimeout(runBotRoll, 320);
     } else if (app.state.turnPhase === 'move') {
-      app.botTimer = window.setTimeout(() => {
-        if (isAuthority() && app.state.phase === 'playing' && app.state.turnPhase === 'move') {
-          const choice = chooseBotMove(app.state);
-          if (choice !== null) executeMove(choice);
+      const runBotMove = () => {
+        if (!isAuthority() || app.state.phase !== 'playing' || app.state.turnPhase !== 'move') return;
+        if (app.state.seats[app.state.currentColor]?.type !== 'bot') return;
+        if (app.rollingAnim || board.isAnimating()) {
+          app.botTimer = window.setTimeout(runBotMove, 120);
+          return;
         }
-      }, 280);
+        const choice = chooseBotMove(app.state);
+        if (choice !== null) executeMove(choice);
+      };
+      app.botTimer = window.setTimeout(runBotMove, 280);
     }
     return;
   }
@@ -2359,16 +2464,23 @@ function scheduleAutomation() {
   if (seat.type === 'human' && app.state.turnPhase === 'move' && app.state.rules.autoMoveSingle) {
     const legal = getLegalMoves(app.state, app.state.currentColor, app.state.dice);
     if (legal.length === 1) {
-      app.autoMoveTimer = window.setTimeout(() => {
+      const targetToken = legal[0].tokenIndex;
+      const runAutoMove = () => {
         if (
-          isAuthority() &&
-          app.state.phase === 'playing' &&
-          app.state.turnPhase === 'move' &&
-          getLegalMoves(app.state, app.state.currentColor, app.state.dice).length === 1
+          !isAuthority() ||
+          app.state.phase !== 'playing' ||
+          app.state.turnPhase !== 'move' ||
+          getLegalMoves(app.state, app.state.currentColor, app.state.dice).length !== 1
         ) {
-          executeMove(legal[0].tokenIndex);
+          return;
         }
-      }, 240);
+        if (app.rollingAnim || board.isAnimating()) {
+          app.autoMoveTimer = window.setTimeout(runAutoMove, 120);
+          return;
+        }
+        executeMove(targetToken);
+      };
+      app.autoMoveTimer = window.setTimeout(runAutoMove, 240);
       return;
     }
   }
@@ -2984,6 +3096,207 @@ function renderTurnCard() {
 
 }
 
+function transferSeatToViewer(color, targetId, { actorId = app.me.id } = {}) {
+  if (!isAuthority() || app.mode !== 'f4t' || app.state.phase !== 'playing') return false;
+  if (!COLORS.includes(color) || !targetId || typeof targetId !== 'string') return false;
+  if (app.state.rankings.includes(color)) return false;
+  const seat = app.state.seats[color];
+  if (!seat || seat.type === 'empty') return false;
+  const isHostActor = actorId === app.me.id;
+  const canTransfer =
+    (seat.type === 'human' && seat.ownerId === actorId) ||
+    (isHostActor && (seat.type === 'bot' || Boolean(seat.away)));
+  if (!canTransfer) return false;
+  if (seat.type === 'human' && seat.ownerId === targetId) return false;
+  const presentIds = getPresentParticipantIds();
+  if (!presentIds.has(targetId)) return false;
+  const alreadySeated = COLORS.some(
+    (c) => app.state.seats[c].type === 'human' && app.state.seats[c].ownerId === targetId
+  );
+  if (alreadySeated) return false;
+
+  const hadHumanOwner = seat.type === 'human' && Boolean(seat.ownerId);
+  const wasBot = seat.type === 'bot';
+  seat.type = 'human';
+  seat.ownerId = targetId;
+  seat.replacedOwnerId = null;
+  seat.label = '';
+  delete seat.away;
+  delete app.awayUntil[color];
+  app.consecutiveTimeouts[color] = 0;
+  if (app.state.currentColor === color) {
+    const clock = app.turnClock;
+    if (wasBot || !clock || clock.key !== turnKey(app.state)) {
+      app.turnClock = null;
+    } else if (clock.endsAt) {
+      clock.endsAt = Math.min(Math.max(clock.endsAt, Date.now() + REJOIN_MIN_MS), clock.capAt || clock.endsAt);
+    }
+  }
+  app.state.seq += 1;
+  const note = hadHumanOwner
+    ? `${COLOR_META[color].name} transferred their seat to a viewer.`
+    : `A viewer took over the ${COLOR_META[color].name} seat.`;
+  pushLog(note);
+  announce(note);
+  renderAll();
+  if (app.state.currentColor === color && !app.rollingAnim && !board.isAnimating()) {
+    scheduleAutomation();
+  }
+  broadcastState();
+  return true;
+}
+
+function getTransferableSeatColors() {
+  if (app.mode !== 'f4t' || app.state.phase !== 'playing') return [];
+  const isHost = isAuthority();
+  return activeSeatColors(app.state).filter((c) => {
+    if (app.state.rankings.includes(c)) return false;
+    const seat = app.state.seats[c];
+    if (!seat || seat.type === 'empty') return false;
+    if (seat.type === 'human' && seat.ownerId === app.me.id) return true;
+    return isHost && (seat.type === 'bot' || Boolean(seat.away));
+  });
+}
+
+function sendOrTransferSeat(color, targetId) {
+  if (!isAuthority()) {
+    const ownerId = findOwnerId();
+    if (ownerId) bridge.sendTcp(ownerId, { type: 'TRANSFER_SEAT', color, targetId });
+    return;
+  }
+  const ok = transferSeatToViewer(color, targetId, { actorId: app.me.id });
+  if (!ok) {
+    showNotice('That viewer is no longer available to take this seat.', { tone: 'warn' });
+  }
+}
+
+function openTransferConfirm(color, targetId) {
+  if (!dom.transferDialog) {
+    sendOrTransferSeat(color, targetId);
+    return;
+  }
+  const seat = app.state.seats[color];
+  const isMine = seat?.type === 'human' && seat.ownerId === app.me.id;
+  app.pendingTransfer = { color, targetId };
+  dom.transferTitle.textContent = `Transfer ${COLOR_META[color].name} seat?`;
+  dom.transferSub.textContent = isMine
+    ? 'This viewer takes over your pieces and you switch to watching.'
+    : 'This viewer takes over the seat and plays from here.';
+  dom.transferOptionsList.textContent = '';
+  const row = document.createElement('li');
+  row.className = 'transfer-option-row';
+  const av = document.createElement('span');
+  av.className = 'player-avatar-slot';
+  av.appendChild(getProfileElement('avatar', targetId, 'watcher'));
+  const nm = document.createElement('span');
+  nm.className = 'player-name-slot lobby-watcher-name';
+  nm.appendChild(getProfileElement('name', targetId, 'watcher'));
+  row.appendChild(av);
+  row.appendChild(nm);
+  dom.transferOptionsList.appendChild(row);
+  dom.btnTransferYes.hidden = false;
+  if (dom.confirmLobbyDialog?.open) dom.confirmLobbyDialog.close();
+  dom.transferDialog.showModal();
+}
+
+function openTransferDialogForColor(color) {
+  const watchers = getSpectatorParticipants();
+  if (watchers.length === 0) {
+    showNotice('No viewers are watching right now.', { tone: 'info' });
+    return;
+  }
+  if (watchers.length === 1) {
+    openTransferConfirm(color, watchers[0].id);
+    return;
+  }
+  if (!dom.transferDialog) return;
+  const seat = app.state.seats[color];
+  const isMine = seat?.type === 'human' && seat.ownerId === app.me.id;
+  app.pendingTransfer = null;
+  dom.transferTitle.textContent = `Transfer ${COLOR_META[color].name} seat`;
+  dom.transferSub.textContent = isMine
+    ? 'Choose a viewer to take over your pieces. You will switch to watching.'
+    : 'Choose a viewer to take over this seat.';
+  dom.transferOptionsList.textContent = '';
+  for (const p of watchers) {
+    const row = document.createElement('li');
+    row.className = 'transfer-option-row';
+    const av = document.createElement('span');
+    av.className = 'player-avatar-slot';
+    av.appendChild(getProfileElement('avatar', p.id, 'watcher'));
+    const nm = document.createElement('span');
+    nm.className = 'player-name-slot lobby-watcher-name';
+    nm.appendChild(getProfileElement('name', p.id, 'watcher'));
+    const giveBtn = document.createElement('button');
+    giveBtn.type = 'button';
+    giveBtn.className = 'seat-action-btn seat-action-btn--sit lobby-watcher-action';
+    giveBtn.textContent = 'Give seat';
+    giveBtn.setAttribute('aria-label', `Give ${COLOR_META[color].name} seat to viewer`);
+    giveBtn.addEventListener('click', () => {
+      dom.transferDialog.close();
+      app.pendingTransfer = null;
+      sendOrTransferSeat(color, p.id);
+    });
+    row.appendChild(av);
+    row.appendChild(nm);
+    row.appendChild(giveBtn);
+    dom.transferOptionsList.appendChild(row);
+  }
+  dom.btnTransferYes.hidden = true;
+  if (dom.confirmLobbyDialog?.open) dom.confirmLobbyDialog.close();
+  dom.transferDialog.showModal();
+}
+
+function openTransferDialogForViewer(targetId, colors) {
+  if (!colors || colors.length === 0) return;
+  if (colors.length === 1) {
+    openTransferConfirm(colors[0], targetId);
+    return;
+  }
+  if (!dom.transferDialog) return;
+  app.pendingTransfer = null;
+  dom.transferTitle.textContent = 'Choose a seat to transfer';
+  dom.transferSub.textContent = 'Select which seat this viewer should take over.';
+  dom.transferOptionsList.textContent = '';
+  for (const color of colors) {
+    const seat = app.state.seats[color];
+    const meta = COLOR_META[color];
+    const row = document.createElement('li');
+    row.className = 'transfer-option-row';
+    const dot = document.createElement('span');
+    dot.className = `seat-emblem seat-emblem--${color}`;
+    dot.setAttribute('aria-hidden', 'true');
+    dot.innerHTML = renderShapeSvg(meta.shape);
+    const info = document.createElement('div');
+    info.className = 'transfer-option-info';
+    const nameEl = document.createElement('div');
+    nameEl.className = 'transfer-option-name';
+    nameEl.textContent = `${meta.name} seat`;
+    const subEl = document.createElement('div');
+    subEl.className = 'transfer-option-sub';
+    subEl.textContent =
+      seat.type === 'bot' ? 'Bot playing' : seat.ownerId === app.me.id ? 'Your seat' : 'Away player';
+    info.appendChild(nameEl);
+    info.appendChild(subEl);
+    const giveBtn = document.createElement('button');
+    giveBtn.type = 'button';
+    giveBtn.className = 'seat-action-btn seat-action-btn--sit lobby-watcher-action';
+    giveBtn.textContent = `Give ${meta.name}`;
+    giveBtn.addEventListener('click', () => {
+      dom.transferDialog.close();
+      app.pendingTransfer = null;
+      sendOrTransferSeat(color, targetId);
+    });
+    row.appendChild(dot);
+    row.appendChild(info);
+    row.appendChild(giveBtn);
+    dom.transferOptionsList.appendChild(row);
+  }
+  dom.btnTransferYes.hidden = true;
+  if (dom.confirmLobbyDialog?.open) dom.confirmLobbyDialog.close();
+  dom.transferDialog.showModal();
+}
+
 function takeOverBotSeat(color, ownerId) {
   if (!isAuthority() || app.state.phase !== 'playing') return false;
   if (!ownerId || typeof ownerId !== 'string') return false;
@@ -3125,6 +3438,9 @@ function renderCornerPods() {
   const activeSet = new Set(active);
   for (const [color, ref] of [...cornerPodRefs.entries()]) {
     if (!activeSet.has(color)) {
+      if (dom.btnRoll && dom.diceZone && dom.btnRoll.parentElement === ref.dieSlot) {
+        dom.diceZone.appendChild(dom.btnRoll);
+      }
       ref.pod.remove();
       cornerPodRefs.delete(color);
     }
@@ -3159,12 +3475,12 @@ function renderCornerPods() {
     const isChamp = isSeatChampion(color);
     const champStreak = isChamp ? app.champion.streak || 1 : 0;
     const seatLabel = sanitizeSeatLabel(seat.label);
-    const identityKey = `${seat.type}:${seat.ownerId || ''}:${seatLabel}:${app.mode}:${app.theme}:${isLeft ? 'L' : 'R'}:${isOffline ? 1 : 0}:${isMe ? 1 : 0}:${isChamp ? champStreak : 0}`;
+    const identityKey = `${seat.type}:${seat.ownerId || ''}:${seatLabel}:${app.mode}:${app.theme}:${isLeft ? 'L' : 'R'}`;
 
     let ref = cornerPodRefs.get(color);
     if (!ref || ref.pod.dataset.identity !== identityKey) {
       if (ref) {
-        if (dom.btnRoll.parentElement === ref.dieSlot) {
+        if (dom.btnRoll && dom.diceZone && dom.btnRoll.parentElement === ref.dieSlot) {
           dom.diceZone.appendChild(dom.btnRoll);
         }
         ref.pod.remove();
@@ -3191,20 +3507,6 @@ function renderCornerPods() {
         const labelForInit = seatLabel || getSeatName(color);
         fallback.textContent = seat.type === 'bot' ? 'BOT' : labelForInit.slice(0, 1).toUpperCase();
         avatarWrap.appendChild(fallback);
-      }
-      if (isChamp) {
-        const crown = document.createElement('span');
-        crown.className = 'avatar-crown';
-        crown.setAttribute('aria-label', champStreak >= 2 ? `Champion, ${champStreak} wins in a row` : 'Reigning champion');
-        crown.innerHTML = CROWN_SVG;
-        avatarWrap.appendChild(crown);
-      }
-      if (isOffline) {
-        const offDot = document.createElement('span');
-        offDot.className = 'pod-away-dot';
-        offDot.setAttribute('title', 'Away');
-        offDot.setAttribute('aria-label', 'Away');
-        avatarWrap.appendChild(offDot);
       }
 
       const dieSlot = document.createElement('div');
@@ -3241,14 +3543,40 @@ function renderCornerPods() {
       pod.appendChild(progress);
       pod.appendChild(timerTrack);
 
-      ref = { pod, dieSlot, progress, timerTrack, timerFill, timerSec };
+      ref = { pod, avatarWrap, dieSlot, progress, timerTrack, timerFill, timerSec, rankBadge: null };
       cornerPodRefs.set(color, ref);
     }
 
+    const badgeKey = `${isChamp ? champStreak : 0}:${isOffline ? 1 : 0}`;
+    if (ref.avatarWrap && ref.avatarWrap.dataset?.badgeKey !== badgeKey) {
+      if (ref.avatarWrap.dataset) ref.avatarWrap.dataset.badgeKey = badgeKey;
+      ref.avatarWrap.querySelector?.('.avatar-crown')?.remove();
+      ref.avatarWrap.querySelector?.('.pod-away-dot')?.remove();
+      if (isChamp) {
+        const crown = document.createElement('span');
+        crown.className = 'avatar-crown';
+        crown.setAttribute('aria-label', champStreak >= 2 ? `Champion, ${champStreak} wins in a row` : 'Reigning champion');
+        crown.innerHTML = CROWN_SVG;
+        ref.avatarWrap.appendChild(crown);
+      }
+      if (isOffline) {
+        const offDot = document.createElement('span');
+        offDot.className = 'pod-away-dot';
+        offDot.setAttribute('title', 'Away');
+        offDot.setAttribute('aria-label', 'Away');
+        ref.avatarWrap.appendChild(offDot);
+      }
+    }
+
+    const isFinished = rankIdx !== -1;
+    const isOpenRush = app.state.phase === 'playing' && app.state.rules?.matchFormat === 'rush';
+    const rankLabel = isFinished ? finishedLabel(rankIdx) : '';
+    const showRankInDie = isFinished && !isCurrent;
     const readyToRoll =
       isCurrent && isMine && app.state.turnPhase === 'roll' && !board.isAnimating() && !app.rollingAnim;
+    const keepTimeLow = isCurrent && ref.pod.classList.contains('is-time-low');
     ref.pod.dataset.slot = slotKey;
-    ref.pod.className = `corner-pod corner-pod--${color} corner-pod--${isLeft ? 'left' : 'right'} corner-pod--${slotKey}${isCurrent ? ' is-active' : ''}${isMine ? ' is-mine' : ''}${readyToRoll ? ' is-ready-roll' : ''}${isOffline ? ' is-away' : ''}`;
+    ref.pod.className = `corner-pod corner-pod--${color} corner-pod--${isLeft ? 'left' : 'right'} corner-pod--${slotKey}${isCurrent ? ' is-active' : ''}${isMine ? ' is-mine' : ''}${readyToRoll ? ' is-ready-roll' : ''}${isOffline ? ' is-away' : ''}${showRankInDie ? ' is-finished' : ''}${keepTimeLow ? ' is-time-low' : ''}`;
     if (!isCurrent) {
       ref.timerSec.textContent = '';
     }
@@ -3257,23 +3585,60 @@ function renderCornerPods() {
     if (ref.progress.dataset.key !== progKey) {
       ref.progress.dataset.key = progKey;
       ref.progress.textContent = '';
-      if (rankIdx !== -1) {
-        const done = document.createElement('span');
-        done.className = 'pod-rank-tag';
-        done.textContent = `#${rankIdx + 1}`;
-        ref.progress.appendChild(done);
-      }
     }
 
+    const rankKey = showRankInDie ? `${rankIdx + 1}:${rankLabel}` : '';
     if (isCurrent) {
+      if (ref.rankBadge) {
+        ref.rankBadge.remove();
+        ref.rankBadge = null;
+      }
+      ref.dieSlot.dataset.rankKey = '';
       if (dom.btnRoll && dom.btnRoll.parentElement !== ref.dieSlot) {
         ref.dieSlot.appendChild(dom.btnRoll);
         if (!app.rollingAnim) {
           setDieFaceValue(app.state.dice || app.displayDice || 0);
         }
       }
-    } else if (ref.dieSlot.children.length > 0 && dom.btnRoll.parentElement === ref.dieSlot) {
-      dom.diceZone.appendChild(dom.btnRoll);
+    } else {
+      if (dom.btnRoll && dom.btnRoll.parentElement === ref.dieSlot) {
+        dom.diceZone.appendChild(dom.btnRoll);
+      }
+      if ((ref.dieSlot.dataset.rankKey || '') !== rankKey) {
+        ref.dieSlot.dataset.rankKey = rankKey;
+        if (ref.rankBadge) {
+          ref.rankBadge.remove();
+          ref.rankBadge = null;
+        }
+        if (rankKey) {
+          const rankNum = rankIdx + 1;
+          const placeText = isOpenRush
+            ? 'Finished'
+            : ['1st place', '2nd place', '3rd place', '4th place'][rankIdx] || `Place ${rankNum}`;
+          const badge = document.createElement('span');
+          badge.className = isOpenRush
+            ? 'pod-rank-badge is-text'
+            : `pod-rank-badge pod-rank-badge--${rankNum}`;
+          badge.setAttribute('aria-label', placeText);
+          badge.title = placeText;
+          if (isOpenRush) {
+            badge.textContent = rankLabel;
+          } else {
+            const hash = document.createElement('span');
+            hash.className = 'pod-rank-hash';
+            hash.setAttribute('aria-hidden', 'true');
+            hash.textContent = '#';
+            const num = document.createElement('span');
+            num.className = 'pod-rank-num';
+            num.setAttribute('aria-hidden', 'true');
+            num.textContent = String(rankNum);
+            badge.appendChild(hash);
+            badge.appendChild(num);
+          }
+          ref.rankBadge = badge;
+          ref.dieSlot.appendChild(badge);
+        }
+      }
     }
 
     slots[slotKey] = ref.pod;
@@ -3869,6 +4234,10 @@ function renderAll() {
   if (dom.confirmLobbyDialog?.open && app.state.phase === 'playing') {
     renderLobbyDialogPlayers();
   }
+  if (dom.transferDialog?.open && app.state.phase !== 'playing') {
+    app.pendingTransfer = null;
+    dom.transferDialog.close();
+  }
   dom.btnResync.hidden = isConnecting || app.mode !== 'f4t' || isAuthority();
 
   if (isActive && !isConnecting) {
@@ -4118,6 +4487,10 @@ function performReturnToLobby() {
   cancelAnimations();
   if (dom.victoryDialog.open) dom.victoryDialog.close();
   if (dom.confirmLobbyDialog.open) dom.confirmLobbyDialog.close();
+  if (dom.transferDialog?.open) {
+    app.pendingTransfer = null;
+    dom.transferDialog.close();
+  }
   pruneDepartedSeats(app.state);
   resetMatchSeatFlags();
   app.state = resetToLobby(app.state);
@@ -4151,8 +4524,8 @@ function renderLobbyDialogPlayers() {
   }
   if (dom.confirmLobbySub) {
     dom.confirmLobbySub.textContent = isHost
-      ? 'Kick a player, leave the match, or end it for everyone.'
-      : 'Manage your seat or leave the current match.';
+      ? 'Kick a player, transfer a seat to a viewer, or end the match.'
+      : 'Transfer your seat to a viewer or leave the current match.';
   }
   if (dom.btnConfirmLobbyYes) {
     dom.btnConfirmLobbyYes.hidden = !isHost;
@@ -4161,13 +4534,37 @@ function renderLobbyDialogPlayers() {
   const active = activeSeatColors(app.state);
   const presentIds = getPresentParticipantIds();
   const totalTokens = getFormatTokenCount(app.state);
+  const watchers = app.mode === 'f4t' ? getSpectatorParticipants() : [];
+  const transferableColors = getTransferableSeatColors();
   const isViewerSeated =
     app.mode === 'f4t' &&
     COLORS.some((c) => app.state.seats[c].type === 'human' && app.state.seats[c].ownerId === app.me.id);
 
-  dom.confirmLobbyPlayers.textContent = '';
+  const playersKey = [
+    app.theme,
+    isHost ? 1 : 0,
+    isBotsEnabled() ? 1 : 0,
+    isViewerSeated ? 1 : 0,
+    watchers.length > 0 ? 1 : 0,
+    transferableColors.join(','),
+    active
+      .map((c) => {
+        const s = app.state.seats[c];
+        const rIdx = app.state.rankings.indexOf(c);
+        const hc = getFinishedTokenCount(app.state, c);
+        return `${c}:${s.type}:${s.ownerId || ''}:${s.replacedOwnerId || ''}:${sanitizeSeatLabel(s.label)}:${s.away ? 1 : 0}:${rIdx}:${hc}`;
+      })
+      .join('|'),
+  ].join('::');
+  const skipPlayersRebuild =
+    dom.confirmLobbyPlayers.dataset?.identity === playersKey &&
+    dom.confirmLobbyPlayers.children.length === active.length;
+  if (!skipPlayersRebuild) {
+    if (dom.confirmLobbyPlayers.dataset) dom.confirmLobbyPlayers.dataset.identity = playersKey;
+    dom.confirmLobbyPlayers.textContent = '';
+  }
 
-  for (const color of active) {
+  for (const color of (skipPlayersRebuild ? [] : active)) {
     const seat = app.state.seats[color];
     const meta = COLOR_META[color];
     const rankIdx = app.state.rankings.indexOf(color);
@@ -4214,6 +4611,15 @@ function renderLobbyDialogPlayers() {
     actions.className = 'lobby-dialog-actions';
 
     if (isMe && rankIdx === -1) {
+      if (watchers.length > 0 && transferableColors.includes(color)) {
+        const transferBtn = document.createElement('button');
+        transferBtn.type = 'button';
+        transferBtn.className = 'seat-action-btn seat-action-btn--sit';
+        transferBtn.textContent = 'Transfer';
+        transferBtn.setAttribute('aria-label', `Transfer ${meta.name} seat to a viewer`);
+        transferBtn.addEventListener('click', () => openTransferDialogForColor(color));
+        actions.appendChild(transferBtn);
+      }
       if (app.mode === 'f4t' && isBotsEnabled()) {
         const botBtn = document.createElement('button');
         botBtn.type = 'button';
@@ -4246,6 +4652,15 @@ function renderLobbyDialogPlayers() {
       });
       actions.appendChild(leaveBtn);
     } else if (isHost && seat.type === 'human' && !isMe && rankIdx === -1) {
+      if (isOffline && watchers.length > 0 && transferableColors.includes(color)) {
+        const transferBtn = document.createElement('button');
+        transferBtn.type = 'button';
+        transferBtn.className = 'seat-action-btn seat-action-btn--sit';
+        transferBtn.textContent = 'Transfer';
+        transferBtn.setAttribute('aria-label', `Transfer ${meta.name} seat to a viewer`);
+        transferBtn.addEventListener('click', () => openTransferDialogForColor(color));
+        actions.appendChild(transferBtn);
+      }
       if (isOffline && isBotsEnabled()) {
         const botBtn = document.createElement('button');
         botBtn.type = 'button';
@@ -4304,6 +4719,23 @@ function renderLobbyDialogPlayers() {
         }
       });
       actions.appendChild(takeBtn);
+      if (isHost && watchers.length > 0 && transferableColors.includes(color)) {
+        const transferBtn = document.createElement('button');
+        transferBtn.type = 'button';
+        transferBtn.className = 'seat-action-btn';
+        transferBtn.textContent = 'Transfer';
+        transferBtn.setAttribute('aria-label', `Transfer ${meta.name} seat to a viewer`);
+        transferBtn.addEventListener('click', () => openTransferDialogForColor(color));
+        actions.appendChild(transferBtn);
+      }
+    } else if (isHost && seat.type === 'bot' && rankIdx === -1 && watchers.length > 0 && transferableColors.includes(color)) {
+      const transferBtn = document.createElement('button');
+      transferBtn.type = 'button';
+      transferBtn.className = 'seat-action-btn seat-action-btn--sit';
+      transferBtn.textContent = 'Transfer';
+      transferBtn.setAttribute('aria-label', `Transfer ${meta.name} seat to a viewer`);
+      transferBtn.addEventListener('click', () => openTransferDialogForColor(color));
+      actions.appendChild(transferBtn);
     }
 
     if (actions.children.length > 0) {
@@ -4316,7 +4748,6 @@ function renderLobbyDialogPlayers() {
     const showWatchers = app.mode === 'f4t';
     dom.confirmLobbyWatchers.hidden = !showWatchers;
     if (showWatchers) {
-      const watchers = getSpectatorParticipants();
       if (dom.confirmLobbyWatchersCount) {
         dom.confirmLobbyWatchersCount.textContent = String(watchers.length);
       }
@@ -4324,7 +4755,8 @@ function renderLobbyDialogPlayers() {
         dom.confirmLobbyWatchersEmpty.hidden = watchers.length > 0;
       }
       if (dom.confirmLobbyWatchersList) {
-        const watchKey = `${app.theme}:${watchers.map((p) => `${p.id}:${p.role}:${p.replacedByBot ? 1 : 0}`).join(',')}`;
+        const transferKey = transferableColors.join(',');
+        const watchKey = `${app.theme}:${transferKey}:${watchers.map((p) => `${p.id}:${p.role}:${p.replacedByBot ? 1 : 0}`).join(',')}`;
         if (dom.confirmLobbyWatchersList.dataset?.identity !== watchKey) {
           dom.confirmLobbyWatchersList.innerHTML = '';
           if (dom.confirmLobbyWatchersList.dataset) {
@@ -4343,16 +4775,26 @@ function renderLobbyDialogPlayers() {
             if (p.id === app.me.id) metaParts.push('You');
             if (p.role === ROLE.OWNER) metaParts.push('Host');
             if (p.replacedByBot) metaParts.push('Bot playing');
+            wli.appendChild(av);
+            wli.appendChild(nm);
             if (metaParts.length > 0) {
               const meta = document.createElement('span');
               meta.className = 'lobby-watcher-meta';
               meta.textContent = metaParts.join(' · ');
-              wli.appendChild(av);
-              wli.appendChild(nm);
               wli.appendChild(meta);
-            } else {
-              wli.appendChild(av);
-              wli.appendChild(nm);
+            }
+            if (transferableColors.length > 0) {
+              const giveBtn = document.createElement('button');
+              giveBtn.type = 'button';
+              giveBtn.className = 'seat-action-btn seat-action-btn--sit lobby-watcher-action';
+              giveBtn.textContent = 'Give seat';
+              const targetLabel =
+                transferableColors.length === 1
+                  ? `Give ${COLOR_META[transferableColors[0]].name} seat to viewer`
+                  : 'Give a seat to viewer';
+              giveBtn.setAttribute('aria-label', targetLabel);
+              giveBtn.addEventListener('click', () => openTransferDialogForViewer(p.id, transferableColors));
+              wli.appendChild(giveBtn);
             }
             dom.confirmLobbyWatchersList.appendChild(wli);
           }
@@ -4375,6 +4817,20 @@ dom.btnConfirmLobbyYes.addEventListener('click', performReturnToLobby);
 
 dom.btnConfirmLobbyNo.addEventListener('click', () => {
   dom.confirmLobbyDialog.close();
+});
+
+dom.btnTransferYes?.addEventListener('click', () => {
+  const pending = app.pendingTransfer;
+  app.pendingTransfer = null;
+  if (dom.transferDialog?.open) dom.transferDialog.close();
+  if (pending) {
+    sendOrTransferSeat(pending.color, pending.targetId);
+  }
+});
+
+dom.btnTransferNo?.addEventListener('click', () => {
+  app.pendingTransfer = null;
+  dom.transferDialog?.close();
 });
 
 dom.noticeAction.addEventListener('click', () => {
@@ -4616,9 +5072,11 @@ dom.btnVictoryClose.addEventListener('click', () => {
 });
 
 // Close dialogs when clicking backdrop
-for (const dlg of [dom.rulesDialog, dom.settingsDialog, dom.victoryDialog, dom.confirmLobbyDialog, dom.removeDialog, dom.leaveDialog]) {
+for (const dlg of [dom.rulesDialog, dom.settingsDialog, dom.victoryDialog, dom.confirmLobbyDialog, dom.removeDialog, dom.leaveDialog, dom.transferDialog]) {
+  if (!dlg) continue;
   dlg.addEventListener('click', (event) => {
     if (event.target === dlg && event.detail !== 0) {
+      if (dlg === dom.transferDialog) app.pendingTransfer = null;
       dlg.close();
     }
   });
@@ -4627,7 +5085,7 @@ for (const dlg of [dom.rulesDialog, dom.settingsDialog, dom.victoryDialog, dom.c
 // Keyboard shortcuts (Space/R to roll, 1-4 to pick legal token)
 window.addEventListener('keydown', (event) => {
   if (app.displayMode === DISPLAY_MODE.MINIMIZED) return;
-  if (dom.rulesDialog.open || dom.settingsDialog.open || dom.victoryDialog.open || dom.confirmLobbyDialog.open || dom.removeDialog.open || dom.leaveDialog.open) return;
+  if (dom.rulesDialog.open || dom.settingsDialog.open || dom.victoryDialog.open || dom.confirmLobbyDialog.open || dom.removeDialog.open || dom.leaveDialog.open || dom.transferDialog?.open) return;
   const tag = event.target ? event.target.tagName : '';
   if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
 

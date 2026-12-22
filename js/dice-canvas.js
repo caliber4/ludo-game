@@ -391,10 +391,18 @@ export function createDiceRenderer(host) {
   }
 
   function setFace(value) {
+    const nextFace = value >= 1 && value <= 6 ? value : 0;
+    if (!rafId && currentFace === nextFace && !sizeDirty && logicalW > 0) {
+      return;
+    }
     cancel();
     sizeDirty = true;
-    currentFace = value >= 1 && value <= 6 ? value : 0;
-    renderFrame({ rx: 0, ry: 0, rz: 0, useTargetFront: true });
+    currentFace = nextFace;
+    try {
+      renderFrame({ rx: 0, ry: 0, rz: 0, useTargetFront: true });
+    } catch {
+      // Keep UI responsive even if WebView drops canvas context briefly.
+    }
   }
 
   function roll(finalValue, {
@@ -406,12 +414,20 @@ export function createDiceRenderer(host) {
   } = {}) {
     cancel();
     sizeDirty = true;
-    syncCanvasSize(true);
+    try {
+      syncCanvasSize(true);
+    } catch {
+      // Keep roll progressing even if layout read fails momentarily.
+    }
     const myToken = rollToken;
     const target = finalValue >= 1 && finalValue <= 6 ? finalValue : 1;
     if (reduced || typeof requestAnimationFrame !== 'function') {
       currentFace = target;
-      renderFrame({ rx: 0, ry: 0, rz: 0, useTargetFront: true });
+      try {
+        renderFrame({ rx: 0, ry: 0, rz: 0, useTargetFront: true });
+      } catch {
+        // Keep state valid even if WebView drops canvas context briefly.
+      }
       return Promise.resolve(true);
     }
 
@@ -440,7 +456,11 @@ export function createDiceRenderer(host) {
     const primaryPitch = Math.random() < 0.55;
 
     // Paint frame 0 cleanly so tap response is instant.
-    renderFrame({ faceMap, useTargetFront: false, rx: 0, ry: 0, rz: 0 });
+    try {
+      renderFrame({ faceMap, useTargetFront: false, rx: 0, ry: 0, rz: 0 });
+    } catch {
+      // Keep animation promise alive even if frame 0 fails on a transient WebView context loss.
+    }
 
     return new Promise((resolve) => {
       let settled = false;
