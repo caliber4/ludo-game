@@ -26,16 +26,21 @@ import {
   getGlobalTrackIndex,
   STAR_TRACK_INDICES,
   applyRoll,
+  applyChoiceRoll,
+  selectChoiceDie,
   applyMove,
   skipTurn,
   removePlayer,
   chooseBotMove,
+  chooseBotDieOption,
+  shouldBotUseCharge,
+  MAX_CHARGE,
   activeSeatColors,
-} from './ludo-engine.js?v=20261223b';
-import { createBoardRenderer } from './ui-board.js?v=20261223b';
-import { createFree4TalkBridge, ROLE, DISPLAY_MODE } from './free4talk.js?v=20261223b';
-import { createSoundEngine } from './sound.js?v=20261223b';
-import { createDiceRenderer } from './dice-canvas.js?v=20261223b';
+} from './ludo-engine.js?v=20261223e';
+import { createBoardRenderer } from './ui-board.js?v=20261223e';
+import { createFree4TalkBridge, ROLE, DISPLAY_MODE } from './free4talk.js?v=20261223e';
+import { createSoundEngine } from './sound.js?v=20261223e';
+import { createDiceRenderer } from './dice-canvas.js?v=20261223e';
 
 const STORAGE_THEME = 'royal_ludo_theme';
 const STORAGE_MUTED = 'royal_ludo_muted';
@@ -53,6 +58,8 @@ const RECONNECT_GRACE_MS = 20_000;
 // Minimum time to act for a player who reconnects during their own turn.
 const REJOIN_MIN_MS = 8_000;
 const SKIP_DELAY_MS = 900;
+/** How long both Focus Roll numbers stay up when a bot, or nobody, has to decide between them. */
+const DIE_CHOICE_DELAY_MS = 800;
 
 const PIP_LAYOUTS = {
   1: [[50, 50]],
@@ -657,7 +664,7 @@ function tryRestoreHostMatchSnapshot(hostId) {
     return false;
   }
   const rules = snap.state?.rules;
-  const usesRetiredRules = rules?.diceMode === 'director' || rules?.chargeEnabled || rules?.bountyEnabled ||
+  const usesRetiredRules = rules?.diceMode === 'director' || rules?.bountyEnabled ||
     rules?.mysteryTilesEnabled || rules?.greedPenaltyEnabled;
   if (!snap.state || snap.state.phase !== 'playing' || !snap.state.seats || usesRetiredRules) {
     clearHostMatchSnapshot();
@@ -857,6 +864,9 @@ function updateTurnTimerBar() {
     if (app.state.turnPhase === 'roll') {
       board.showCallout('Time up. Rolled for them', 'miss');
       executeRoll();
+    } else if (app.state.turnPhase === 'choose_die') {
+      board.showCallout('Time up. Chose for them', 'miss');
+      executeChooseDie(chooseBotDieOption(app.state));
     } else if (app.state.turnPhase === 'move') {
       const choice = chooseBotMove(app.state);
       if (choice !== null) {
@@ -1854,7 +1864,27 @@ function handleOwnerMessage(from, msg) {
         if (app.state.phase !== 'playing' || app.state.turnPhase !== 'roll') return;
         if (curSeat?.type !== 'human' || curSeat.ownerId !== from) return;
         app.consecutiveTimeouts[app.state.currentColor] = 0;
-        executeRoll();
+        executeRoll({ focus: msg.focus === true });
+      });
+    }
+    return;
+  }
+
+  if (msg.type === 'CHOOSE_DIE' && app.state.phase === 'playing') {
+    const seat = app.state.seats[app.state.currentColor];
+    const { index } = msg;
+    if (
+      seat.type === 'human' &&
+      seat.ownerId === from &&
+      app.state.turnPhase === 'choose_die' &&
+      (index === 0 || index === 1)
+    ) {
+      runOrDeferOwnerTurnAction(() => {
+        const curSeat = app.state.seats[app.state.currentColor];
+        if (app.state.phase !== 'playing' || app.state.turnPhase !== 'choose_die') return;
+        if (curSeat?.type !== 'human' || curSeat.ownerId !== from) return;
+        app.consecutiveTimeouts[app.state.currentColor] = 0;
+        executeChooseDie(index);
       });
     }
     return;
@@ -2038,14 +2068,15 @@ async function applyGuestStateSync(incoming, historyCopy, syncedTurnEndsAt, isNe
   const ev = incoming.lastEvent;
   const isRollEventType =
     Boolean(ev) &&
-    (ev.type === 'rolled' || ev.type === 'no_moves' || ev.type === 'triple_six');
+    (ev.type === 'rolled' || ev.type === 'no_moves' || ev.type === 'triple_six' || ev.type === 'choice_roll');
+  const shownDie = isRollEventType ? getShownDie(ev) : 0;
   const rollKey = isRollEventType
-    ? `${incoming.rollCount || 0}:${ev.type}:${ev.dice || 0}`
+    ? `${incoming.rollCount || 0}:${ev.type}:${shownDie}`
     : '';
   const isNewRollEvent =
     !isInitialGuestSync &&
     isRollEventType &&
-    Boolean(ev.dice) &&
+    Boolean(shownDie) &&
     rollKey !== app.lastProcessedRollKey;
 
   let moveResult = null;
@@ -2057,7 +2088,7 @@ async function applyGuestStateSync(incoming, historyCopy, syncedTurnEndsAt, isNe
     let rollGuardTimer = null;
     try {
       await Promise.race([
-        runDiceTumble(ev.dice, ev.type, quickFinish, ev.suspense || 'normal', ev.nearMiss || null),
+        runDiceTumble(ev, { quickFinish }),
         new Promise((resolve) => {
           rollGuardTimer = window.setTimeout(() => {
             app.diceRollToken += 1;
@@ -2103,7 +2134,7 @@ async function applyGuestStateSync(incoming, historyCopy, syncedTurnEndsAt, isNe
   }
 
   app.state = incoming;
-  app.displayDice = incoming.dice || (isRollEventType && ev?.dice ? ev.dice : 0);
+  app.displayDice = incoming.dice || (ev?.type !== 'choice_roll' && shownDie) || 0;
   if (isNewEvent || isInitialGuestSync) {
     if (!moveResult?.captureSoundPlayed) playEventSound(ev, { skipRollFeedback: isNewRollEvent });
     announce(ev ? ev.message : '');
@@ -2210,7 +2241,18 @@ function showEventCallout(ev) {
   }
 }
 
-async function runDiceTumble(finalValue, outcomeType = 'rolled', quickFinish = false, suspense = 'normal', nearMiss = null) {
+/** The number the die lands on. A Focus Roll lands on its first number, then shows both to pick from. */
+function getShownDie(ev) {
+  return (ev.type === 'choice_roll' ? ev.diceOptions[0] : ev.dice) || 0;
+}
+
+/** Shows a roll on the die. A number picked from a Focus Roll was already rolled, so it is set without a tumble. */
+async function runDiceTumble(ev, { quickFinish = false } = {}) {
+  const finalValue = getShownDie(ev);
+  const outcomeType = ev.type;
+  const suspense = ev.suspense || 'normal';
+  const nearMiss = ev.nearMiss || null;
+  const isPicked = Boolean(ev.fromChoice);
   const token = ++app.diceRollToken;
   board.clearCallout();
   const reduced =
@@ -2224,28 +2266,30 @@ async function runDiceTumble(finalValue, outcomeType = 'rolled', quickFinish = f
   }
   dom.dieFace.classList.remove('is-six', 'is-miss', 'is-land', 'is-flip-a', 'is-flip-b', 'is-cube-active', 'is-waiting-roll');
   dom.dieFace.classList.add('is-rolling');
-  if (!quickFinish) {
+  if (!quickFinish && !isPicked) {
     sound.playDiceShake(suspense);
   }
 
-  dom.turnStatus.textContent = 'Rolling…';
-  dom.rollPrimary.textContent = 'Rolling…';
+  dom.turnStatus.textContent = isPicked ? '' : 'Rolling…';
+  dom.rollPrimary.textContent = isPicked ? `Kept ${finalValue}` : 'Rolling…';
   dom.rollSecondary.textContent = '';
 
   let landSoundPlayed = false;
   const playLandOnce = () => {
     if (landSoundPlayed) return;
     landSoundPlayed = true;
-    sound.playDiceLand(finalValue, { suppressSixChime: outcomeType === 'triple_six' });
+    sound.playDiceLand(finalValue, { suppressSixChime: outcomeType === 'triple_six' || outcomeType === 'choice_roll' });
   };
 
   try {
-    if (diceCanvas) {
+    if (isPicked) {
+      await new Promise((r) => window.setTimeout(r, 20));
+    } else if (diceCanvas) {
       const isTense = suspense === 'high' || suspense === 'clutch';
       const tossMs = quickFinish ? (isTense ? 150 : 120) : { high: 210, clutch: 240 }[suspense] || 180;
       const ok = await diceCanvas.roll(finalValue, {
         durationMs: tossMs,
-        isSix: finalValue === 6 && outcomeType !== 'triple_six',
+        isSix: finalValue === 6 && outcomeType !== 'triple_six' && outcomeType !== 'choice_roll',
         isMiss: outcomeType === 'triple_six' || outcomeType === 'no_moves',
         reduced,
         onImpact: playLandOnce,
@@ -2263,7 +2307,11 @@ async function runDiceTumble(finalValue, outcomeType = 'rolled', quickFinish = f
     setDieFaceValue(finalValue);
     dom.turnStatus.textContent = `Rolled ${finalValue}`;
 
-    if (outcomeType === 'triple_six') {
+    if (outcomeType === 'choice_roll') {
+      const [first, second] = ev.diceOptions;
+      board.showCallout(`${first} or ${second}`, 'safe');
+      await new Promise((r) => window.setTimeout(r, reduced ? 30 : 90));
+    } else if (outcomeType === 'triple_six') {
       sound.playForfeit();
       board.showCallout('Three 6s. Turn lost', 'miss');
       await new Promise((r) => window.setTimeout(r, reduced ? 50 : 110));
@@ -2272,7 +2320,7 @@ async function runDiceTumble(finalValue, outcomeType = 'rolled', quickFinish = f
         sound.playNearMiss();
         board.showCallout(nearMiss.kind === 'match_point' ? 'Missed win by 1!' : 'Missed capture by 1!', 'miss');
       } else {
-        board.showCallout(`${finalValue}: no moves`, 'miss');
+        board.showCallout(ev.chargeReady ? 'Focus Roll ready' : `${finalValue}: no moves`, 'miss');
       }
       await new Promise((r) => window.setTimeout(r, reduced ? 40 : 90));
     } else if (finalValue === 6) {
@@ -2313,7 +2361,12 @@ function maybePlayTurnAlert() {
   }
 }
 
-function handleRollRequest() {
+function canUseFocusRoll() {
+  const { state } = app;
+  return Boolean(state.rules?.chargeEnabled) && (state.charge?.[state.currentColor] || 0) >= MAX_CHARGE;
+}
+
+function handleRollRequest({ focus = false } = {}) {
   sound.unlock();
   if (app.state.phase !== 'playing' || app.state.turnPhase !== 'roll') return;
   if (!isLocalUsersTurn()) return;
@@ -2323,6 +2376,7 @@ function handleRollRequest() {
     return;
   }
   if (app.rollingAnim) return;
+  if (focus && !canUseFocusRoll()) return;
   app.bufferedRollAt = 0;
   if (!app.hasRolledOnce) {
     app.hasRolledOnce = true;
@@ -2335,7 +2389,7 @@ function handleRollRequest() {
 
   if (app.mode === 'f4t' && !isAuthority()) {
     const ownerId = findOwnerId();
-    if (ownerId && bridge.sendTcp(ownerId, { type: 'ROLL_DICE' })) {
+    if (ownerId && bridge.sendTcp(ownerId, focus ? { type: 'ROLL_DICE', focus: true } : { type: 'ROLL_DICE' })) {
       stopTurnTimer();
       app.rollingAnim = true;
       app.guestSentRoll = true;
@@ -2345,12 +2399,34 @@ function handleRollRequest() {
       dom.dieFace.classList.add('is-rolling', 'is-waiting-roll');
       sound.playDiceShake('normal');
       startGuestRollRecovery();
+      hideMovePicker();
     }
     return;
   }
 
   app.consecutiveTimeouts[app.state.currentColor] = 0;
-  executeRoll();
+  executeRoll({ focus });
+}
+
+function handleChooseDieRequest(index) {
+  sound.unlock();
+  if (app.state.phase !== 'playing' || app.state.turnPhase !== 'choose_die') return;
+  if (board.isAnimating() || app.rollingAnim) return;
+  if (!isLocalUsersTurn()) return;
+  app.restoreRollFocus = app.lastInputWasKey;
+
+  if (app.mode === 'f4t' && !isAuthority()) {
+    const ownerId = findOwnerId();
+    if (ownerId && bridge.sendTcp(ownerId, { type: 'CHOOSE_DIE', index })) {
+      stopTurnTimer();
+      startGuestRollRecovery();
+      hideMovePicker();
+    }
+    return;
+  }
+
+  app.consecutiveTimeouts[app.state.currentColor] = 0;
+  executeChooseDie(index);
 }
 
 function handleMoveRequest(tokenIndex) {
@@ -2423,34 +2499,40 @@ function commitRolledState(rolled) {
   };
 }
 
-async function executeRoll() {
+function executeRoll({ focus = false } = {}) {
   if (app.rollingAnim || board.isAnimating()) return;
-  const res = applyRoll(app.state);
+  playRollResult(focus ? applyChoiceRoll(app.state) : applyRoll(app.state));
+}
+
+function executeChooseDie(index) {
+  if (app.rollingAnim || board.isAnimating()) return;
+  playRollResult(selectChoiceDie(app.state, index));
+}
+
+/** Host only: shows a finished roll to everyone, then makes it the current state. */
+async function playRollResult(res) {
   if (res.error) return;
+  const ev = res.event;
   clearTimers();
+  hideMovePicker();
   // Save the result before showing it, so refreshing mid-roll cannot buy a new number.
   saveHostMatchSnapshot(res.state);
-  const suspense = res.event?.suspense || 'normal';
-  const nearMiss = res.event?.nearMiss || null;
 
-  if (app.mode === 'f4t' && isAuthority()) {
+  if (app.mode === 'f4t' && isAuthority() && !ev.fromChoice) {
     const targets = getOtherParticipants();
     if (targets.length > 0) {
-      bridge.sendTcp(targets, { type: 'ROLL_START', suspense });
+      bridge.sendTcp(targets, { type: 'ROLL_START', suspense: ev.suspense || 'normal' });
     }
   }
 
-  const rolledValue = res.event ? res.event.dice : res.state.dice;
-  const outcomeType = res.event ? res.event.type : 'rolled';
-
   // Run dramatic dice tumble while showing current player's card before advancing turn.
-  const ok = await runDiceTumble(rolledValue, outcomeType, false, suspense, nearMiss);
+  const ok = await runDiceTumble(ev);
   if (!ok) return;
 
   commitRolledState(res.state);
-  app.displayDice = res.state.dice || rolledValue;
-  pushLog(res.event ? res.event.message : '');
-  announce(res.event ? res.event.message : '');
+  app.displayDice = ev.type === 'choice_roll' ? 0 : ev.dice;
+  pushLog(ev.message);
+  announce(ev.message);
   renderAll();
   scheduleAutomation();
   broadcastState();
@@ -2513,6 +2595,19 @@ async function executeMove(tokenIndex) {
   flushDeferredOwnerAction();
 }
 
+/** Host only: picks a Focus Roll number after a pause long enough to read both. */
+function scheduleDieChoice(isStillValid = () => true) {
+  const run = () => {
+    if (!isAuthority() || app.state.phase !== 'playing' || app.state.turnPhase !== 'choose_die' || !isStillValid()) return;
+    if (app.rollingAnim || board.isAnimating()) {
+      app.autoMoveTimer = window.setTimeout(run, 120);
+      return;
+    }
+    executeChooseDie(chooseBotDieOption(app.state));
+  };
+  app.autoMoveTimer = window.setTimeout(run, DIE_CHOICE_DELAY_MS);
+}
+
 function scheduleAutomation() {
   // A roll or move in progress schedules the next step itself when it lands.
   if (app.rollingAnim || board.isAnimating()) return;
@@ -2541,9 +2636,11 @@ function scheduleAutomation() {
           app.botTimer = window.setTimeout(runBotRoll, 120);
           return;
         }
-        executeRoll();
+        executeRoll({ focus: shouldBotUseCharge(app.state) });
       };
       app.botTimer = window.setTimeout(runBotRoll, 320);
+    } else if (app.state.turnPhase === 'choose_die') {
+      scheduleDieChoice(() => app.state.seats[app.state.currentColor]?.type === 'bot');
     } else if (app.state.turnPhase === 'move') {
       const runBotMove = () => {
         if (!isAuthority() || app.state.phase !== 'playing' || app.state.turnPhase !== 'move') return;
@@ -2557,6 +2654,12 @@ function scheduleAutomation() {
       };
       app.botTimer = window.setTimeout(runBotMove, 280);
     }
+    return;
+  }
+
+  // Nothing to decide when at most one of the two numbers can move.
+  if (app.state.turnPhase === 'choose_die' && app.state.pendingChoice.legalCounts.filter((n) => n > 0).length < 2) {
+    scheduleDieChoice();
     return;
   }
 
@@ -3085,6 +3188,7 @@ function renderTurnCard() {
   const seat = app.state.seats[color];
   const myTurn = isLocalUsersTurn();
   const isMove = app.state.turnPhase === 'move';
+  const isChoosingDie = app.state.turnPhase === 'choose_die';
 
   dom.turnPanel.className = `rail-card turn-card turn-card--${color}${myTurn ? ' is-mine' : ''}`;
   dom.turnEmblem.className = `seat-emblem seat-emblem--${color}`;
@@ -3174,6 +3278,10 @@ function renderTurnCard() {
   } else if (isMove) {
     dom.rollPrimary.textContent = `Rolled ${app.state.dice}`;
     secondary = myTurn ? 'Tap a ringed piece to move' : 'Choosing a piece';
+    status = secondary;
+  } else if (isChoosingDie) {
+    dom.rollPrimary.textContent = `Rolled ${app.state.pendingChoice.dice.join(' and ')}`;
+    secondary = myTurn ? 'Choose the number to keep' : 'Choosing a number';
     status = secondary;
   } else if (canRoll) {
     dom.rollPrimary.textContent = 'Roll';
@@ -3621,6 +3729,12 @@ function renderCornerPods() {
         '<polygon points="6.5,14 15,7.2 15,11 23,11 23,14" fill="#FEF08A" opacity="0.72"/>' +
         '</svg>';
 
+      const meter = document.createElement('span');
+      meter.className = 'pod-focus-meter';
+      meter.setAttribute('role', 'img');
+      for (let i = 0; i < MAX_CHARGE; i += 1) meter.appendChild(document.createElement('span'));
+      avatarWrap.appendChild(meter);
+
       topRow.appendChild(avatarWrap);
       topRow.appendChild(dieSlot);
 
@@ -3643,7 +3757,7 @@ function renderCornerPods() {
       pod.appendChild(progress);
       pod.appendChild(timerTrack);
 
-      ref = { pod, avatarWrap, dieSlot, progress, timerTrack, timerFill, timerSec, rankBadge: null };
+      ref = { pod, avatarWrap, meter, dieSlot, progress, timerTrack, timerFill, timerSec, rankBadge: null };
       cornerPodRefs.set(color, ref);
     }
 
@@ -3667,6 +3781,12 @@ function renderCornerPods() {
         ref.avatarWrap.appendChild(offDot);
       }
     }
+
+    const charge = app.state.charge?.[color] || 0;
+    ref.meter.hidden = !app.state.rules.chargeEnabled || rankIdx !== -1;
+    ref.meter.classList.toggle('is-full', charge >= MAX_CHARGE);
+    ref.meter.setAttribute('aria-label', charge >= MAX_CHARGE ? 'Focus Roll ready' : `Focus Roll ${charge} of ${MAX_CHARGE}`);
+    [...ref.meter.children].forEach((pip, i) => pip.classList.toggle('is-on', i < charge));
 
     const isFinished = rankIdx !== -1;
     const isOpenRush = app.state.phase === 'playing' && app.state.rules?.matchFormat === 'rush';
@@ -4277,6 +4397,7 @@ function restoreKeyboardFocus(hasMoves) {
   const active = document.activeElement;
   if (active && active !== document.body && active !== dom.btnRoll) return;
   if (hasMoves) dom.boardMount.querySelector('.token-hit-btn')?.focus();
+  else if (app.state.turnPhase === 'choose_die') dom.movePicker?.querySelector('button:not(:disabled)')?.focus();
   else if (!dom.btnRoll.disabled) dom.btnRoll.focus();
 }
 
@@ -4311,71 +4432,130 @@ function formatMoveTag(state, color, move) {
   return { text: `+${state.dice}`, tone: 'normal' };
 }
 
+function describeMoveTag(tag, dice) {
+  const words = {
+    capture: 'capture opponent',
+    home: 'reach home',
+    enter: 'enter the track',
+    safe: 'land on safe square',
+  };
+  return words[tag.tone] || `advance ${dice} squares`;
+}
+
+function getMoveOptions(legalMoves) {
+  const color = app.state.currentColor;
+  return legalMoves.map((move) => {
+    const tag = formatMoveTag(app.state, color, move);
+    return {
+      key: `${move.tokenIndex}-${move.fromPos}-${move.toPos}-${tag.tone}`,
+      tone: tag.tone,
+      num: move.tokenIndex + 1,
+      text: tag.text,
+      label: `Move ${COLOR_META[color].name} piece ${move.tokenIndex + 1}: ${describeMoveTag(tag, app.state.dice)}`,
+      tokenIndex: move.tokenIndex,
+      onPick: () => handleMoveRequest(move.tokenIndex),
+    };
+  });
+}
+
+/** The two numbers of a Focus Roll, each with the best thing it can do. */
+function getDieOptions() {
+  const { currentColor: color, pendingChoice } = app.state;
+  const tones = ['capture', 'home', 'enter', 'safe', 'normal'];
+  return pendingChoice.dice.map((dice, index) => {
+    const canMove = pendingChoice.legalCounts[index] > 0;
+    const tags = !canMove
+      ? []
+      : getLegalMoves(app.state, color, dice).map((move) => formatMoveTag({ ...app.state, dice }, color, move));
+    const best = tags.sort((a, b) => tones.indexOf(a.tone) - tones.indexOf(b.tone))[0];
+    return {
+      key: `die-${index}-${dice}-${best?.tone || 'none'}`,
+      tone: best?.tone || 'normal',
+      dice,
+      text: best?.text || 'No move',
+      label: best ? `Keep ${dice}: ${describeMoveTag(best, dice)}` : `${dice}: no move`,
+      disabled: !canMove,
+      onPick: () => handleChooseDieRequest(index),
+    };
+  });
+}
+
+function hideMovePicker() {
+  if (!dom.movePicker) return;
+  dom.movePicker.hidden = true;
+  dom.turnPanel?.classList?.remove('is-choosing-move');
+  if (dom.movePicker.dataset) dom.movePicker.dataset.key = '';
+  if (dom.movePicker.children?.length) dom.movePicker.textContent = '';
+}
+
+/** Buttons for the current decision: use a full Focus Roll meter, keep a number, or move a piece. */
 function renderMovePicker(legalMoves) {
   if (!dom.movePicker) return;
-  const show =
-    app.state.phase === 'playing' &&
-    app.state.turnPhase === 'move' &&
-    isLocalUsersTurn() &&
-    !app.rollingAnim &&
-    !board.isAnimating() &&
-    legalMoves.length >= 1;
-  dom.movePicker.hidden = !show;
-  if (dom.turnPanel?.classList) {
-    dom.turnPanel.classList.toggle('is-choosing-move', show);
+  const { turnPhase, currentColor: color } = app.state;
+  const isMyDecision =
+    app.state.phase === 'playing' && isLocalUsersTurn() && !app.rollingAnim && !board.isAnimating();
+  let options = [];
+  let groupLabel = 'Choose a piece to move';
+  if (isMyDecision && turnPhase === 'move') {
+    options = getMoveOptions(legalMoves);
+  } else if (isMyDecision && turnPhase === 'choose_die') {
+    options = getDieOptions();
+    groupLabel = 'Choose the number to keep';
+  } else if (isMyDecision && turnPhase === 'roll' && canUseFocusRoll()) {
+    options = [{
+      key: 'focus',
+      tone: 'focus',
+      text: 'Focus Roll: roll 2, keep 1',
+      label: 'Focus Roll: roll two numbers and keep one',
+      onPick: () => handleRollRequest({ focus: true }),
+    }];
+    groupLabel = 'Focus Roll';
   }
-  if (!show) {
-    if (dom.movePicker.dataset) dom.movePicker.dataset.key = '';
-    if (dom.movePicker.children?.length) dom.movePicker.textContent = '';
+  if (options.length === 0) {
+    hideMovePicker();
     return;
   }
 
-  const color = app.state.currentColor;
-  const key = `${app.state.seq}:${color}:${app.state.dice}:${legalMoves.map((m) => `${m.tokenIndex}-${m.fromPos}-${m.toPos}-${m.captures.length}-${m.finishes ? 1 : 0}`).join(',')}`;
+  dom.movePicker.hidden = false;
+  dom.turnPanel?.classList?.add('is-choosing-move');
+  const key = `${app.state.seq}:${color}:${turnPhase}:${options.map((o) => o.key).join(',')}`;
   if (dom.movePicker.dataset?.key === key) return;
   if (dom.movePicker.dataset) dom.movePicker.dataset.key = key;
+  dom.movePicker.setAttribute('aria-label', groupLabel);
   dom.movePicker.textContent = '';
 
-  for (const move of legalMoves) {
-    const tag = formatMoveTag(app.state, color, move);
+  for (const option of options) {
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = `move-pick-btn move-pick-btn--${color} is-${tag.tone}`;
-    btn.dataset.tokenIndex = String(move.tokenIndex);
-    btn.setAttribute(
-      'aria-label',
-      `Move ${COLOR_META[color].name} piece ${move.tokenIndex + 1}: ${
-        tag.tone === 'capture'
-          ? 'capture opponent'
-          : tag.tone === 'home'
-            ? 'reach home'
-            : tag.tone === 'enter'
-              ? 'enter the track'
-              : tag.tone === 'safe'
-                ? 'land on safe square'
-                : `advance ${app.state.dice} squares`
-      }`
-    );
+    btn.className = `move-pick-btn move-pick-btn--${color} is-${option.tone}`;
+    btn.disabled = Boolean(option.disabled);
+    btn.setAttribute('aria-label', option.label);
 
-    const num = document.createElement('span');
-    num.className = 'move-pick-num';
-    num.setAttribute('aria-hidden', 'true');
-    num.textContent = String(move.tokenIndex + 1);
+    if (option.num || option.dice) {
+      const icon = document.createElement('span');
+      icon.className = option.dice ? 'move-pick-die' : 'move-pick-num';
+      icon.setAttribute('aria-hidden', 'true');
+      if (option.dice) icon.innerHTML = renderDieSvg(option.dice);
+      else icon.textContent = String(option.num);
+      btn.appendChild(icon);
+    }
 
     const label = document.createElement('span');
     label.className = 'move-pick-tag';
     label.setAttribute('aria-hidden', 'true');
-    label.textContent = tag.text;
-
-    btn.appendChild(num);
+    label.textContent = option.text;
     btn.appendChild(label);
-    btn.addEventListener('mouseenter', () => board.previewMove?.(move.tokenIndex));
-    btn.addEventListener('focus', () => board.previewMove?.(move.tokenIndex));
-    btn.addEventListener('mouseleave', () => board.clearPreview?.());
-    btn.addEventListener('blur', () => board.clearPreview?.());
+
+    if (option.tokenIndex !== undefined) {
+      btn.dataset.tokenIndex = String(option.tokenIndex);
+      btn.addEventListener('mouseenter', () => board.previewMove?.(option.tokenIndex));
+      btn.addEventListener('focus', () => board.previewMove?.(option.tokenIndex));
+      btn.addEventListener('mouseleave', () => board.clearPreview?.());
+      btn.addEventListener('blur', () => board.clearPreview?.());
+    }
     btn.addEventListener('click', () => {
       board.clearPreview?.();
-      handleMoveRequest(move.tokenIndex);
+      option.onPick();
     });
     dom.movePicker.appendChild(btn);
   }
@@ -4466,7 +4646,7 @@ function renderAll() {
 }
 
 /* Event Bindings */
-dom.btnRoll.addEventListener('click', handleRollRequest);
+dom.btnRoll.addEventListener('click', () => handleRollRequest());
 function setReactPickerOpen(open) {
   if (!dom.reactPicker || !dom.btnReactToggle) return;
   dom.reactPicker.classList.toggle('is-open', open);
@@ -5291,8 +5471,19 @@ window.addEventListener('keydown', (event) => {
       event.preventDefault();
       handleRollRequest();
     }
+  } else if ((event.key === 'f' || event.key === 'F') && app.state.phase === 'playing') {
+    if (isLocalUsersTurn() && app.state.turnPhase === 'roll' && canUseFocusRoll()) {
+      event.preventDefault();
+      handleRollRequest({ focus: true });
+    }
   } else if (['1', '2', '3', '4'].includes(event.key) && app.state.phase === 'playing') {
-    if (isLocalUsersTurn() && app.state.turnPhase === 'move') {
+    if (isLocalUsersTurn() && app.state.turnPhase === 'choose_die') {
+      const index = Number(event.key) - 1;
+      if (app.state.pendingChoice.legalCounts[index] > 0) {
+        event.preventDefault();
+        handleChooseDieRequest(index);
+      }
+    } else if (isLocalUsersTurn() && app.state.turnPhase === 'move') {
       const tokenIdx = Number(event.key) - 1;
       const legal = getLegalMoves(app.state, app.state.currentColor, app.state.dice);
       if (legal.some((m) => m.tokenIndex === tokenIdx)) {

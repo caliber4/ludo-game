@@ -27,7 +27,7 @@ Pure deterministic state engine (`2722` lines, zero DOM dependencies). All expor
 - `RUSH_DURATION_SEC = 300`, `MAX_CHARGE = 3`.
 - `TEAM_PARTNER`: `{ ruby: 'saffron', saffron: 'ruby', emerald: 'sapphire', sapphire: 'emerald' }`.
 - `DEFAULT_RULES` (`L187-205`):
-  `tripleSixForfeit: true`, `autoMoveSingle: true`, `captureBonus: true`, `finishBonus: true`, `turnTimerSec: 20` (`0|10|15|20|30`), `diceMode: 'lively'`, `matchFormat: 'sprint'`, `captureToHome: false`, `chargeEnabled: false`, `blockadeEnabled: false`, `firstWinnerEnds: false`, `teamMode: false`, `seatsLocked: false`, `allowBots: false`, `bountyEnabled: false`, `mysteryTilesEnabled: false`, `greedPenaltyEnabled: false`.
+  `tripleSixForfeit: true`, `autoMoveSingle: true`, `captureBonus: true`, `finishBonus: true`, `turnTimerSec: 20` (`0|10|15|20|30`), `diceMode: 'lively'`, `matchFormat: 'sprint'`, `captureToHome: false`, `chargeEnabled: true` (Focus Roll), `blockadeEnabled: false`, `firstWinnerEnds: false`, `teamMode: false`, `seatsLocked: false`, `allowBots: false`, `bountyEnabled: false`, `mysteryTilesEnabled: false`, `greedPenaltyEnabled: false`.
 
 ## 3. State Schema (`createLobbyState`, `L588-620`)
 
@@ -61,7 +61,7 @@ rushDoublePoints: boolean
 
 ## 4. Core Rules & Party Chaos Mechanics
 
-**Not reachable from the app**: Party Director and Classic Fair dice, Focus Charge, Pair Shield, Mystery Tiles, Leader Bounty and the Greed Penalty. The setup screen no longer offers them and saved values are forced to the defaults. The code remains because the bots and the engine tests still use it.
+**Not reachable from the app**: Party Director and Classic Fair dice, Pair Shield, Mystery Tiles, Leader Bounty and the Greed Penalty. The setup screen no longer offers them and saved values are forced to the defaults. The code remains because the bots and the engine tests still use it.
 
 - **Absent players**: `skipTurn(state)` passes the turn without rolling and increments `skipCount`. `removePlayer(state, color)` empties the seat and ends the match when one unfinished player remains; in 2v2 the other team wins at once.
 - **Dice Modes (`drawDieValue`)**:
@@ -82,7 +82,7 @@ rushDoublePoints: boolean
 - **Triple-6 & Greed Penalty**: If `tripleSixForfeit && sixCount >= 3`, forfeits turn; if `greedPenaltyEnabled`, furthest track token (`0..50`) slips back `min(pos, 6)` steps (`greedSlip`).
 - **Capture-to-Home (`isHomeUnlocked`, `getLegalMoves`)**: If `captureToHome`, `capturesCount[color] === 0` blocks entering `51` (`HOME_COL_START`) and wraps `target > 51` via `target -= 52`.
 - **Pair Shield (`blockadeEnabled`)**: 2+ matching non-teammate tokens on a non-safe track square block opponents from landing/capturing there.
-- **Focus Charge (`chargeEnabled`)**: `no_moves`, `nearMiss` (by 1 on match point or capture), or getting captured grants `+1` charge (`max 3`). Spend 3 via `applyChoiceRoll` -> `choose_die` -> `selectChoiceDie(state, 0|1)`.
+- **Focus Roll (`chargeEnabled`, on by default)**: everyone starts at `START_CHARGE` (2 of 3). `no_moves` or `nearMiss` (by 1 on match point or capture) grants `+1`; getting captured grants `CAPTURED_CHARGE` (2). The two numbers always differ, the one not taken goes back into the player's bag (so the mix of numbers never changes, only the order), and the meter is kept when neither number can move. Events after a pick carry `fromChoice`. Keep the Focus Roll text in the Rules dialog true if this changes. Spend 3 via `applyChoiceRoll` -> `choose_die` -> `selectChoiceDie(state, 0|1)`.
 - **Mystery Tiles**: 2 rotating non-safe track squares (`ttl` 14..22 rolls; `fast_break`/`wild_clash` seed 1 tile `2..7` steps ahead of a start). Effects: `turbo` (+3 steps + captures), `slip` (-2 steps), `jailbreak` (free yard exit), `bonus_roll`, `shield` (1 round immunity in `tempShields`), `swap` (trade places with furthest exposed opponent).
 - **Leader Bounty (`computeBountyTarget`)**: Active when leader leads by `>=28` progress or has `>=2` finished while another has `0`; targets leader's furthest unshielded exposed track token. Capturer earns `+30*mult` Rush pts + free jailbreak (or `+2` charge if no yard piece).
 - **5m Rush (`finishRushMatch`)**: `open` start (`[0,-1,-1,-1]`, starts with `1` pt). Scoring (`scoreMult = rushDoublePoints ? 2 : 1`): `+steps`, `+15` capture, `+30` bounty, `+25` token home, `+50` all finished. Ties break on team score (if 2v2) -> score -> progress -> captures.

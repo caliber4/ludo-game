@@ -37,7 +37,7 @@ let faceGap = 0;
 for (let g = 0; g < total; g += 1) {
   const lobby = E.createLobbyState('sim');
   for (const c of colors) Object.assign(lobby.seats[c], { type: 'bot', botStyle: 'hunter', ownerId: null });
-  Object.assign(lobby.rules, { matchFormat: format, diceMode: 'lively', firstWinnerEnds: !teams, teamMode: teams });
+  Object.assign(lobby.rules, { matchFormat: format, diceMode: 'lively', chargeEnabled: false, firstWinnerEnds: !teams, teamMode: teams });
   let s = E.startGame(lobby, rng).state;
   const hero = colors[g % colors.length];
   const progress = [];

@@ -20,7 +20,7 @@ import {
   getRollStakes,
   isHomeUnlocked,
   isTokenShielded,
-} from './ludo-engine.js?v=20261223b';
+} from './ludo-engine.js?v=20261223e';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -1410,7 +1410,7 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
   const squashBounce = (node, x, y, baseScale, token) =>
     new Promise((resolve) => {
       const start = performance.now();
-      const dur = 85;
+      const dur = 95;
       const tick = (now, stalled) => {
         if (token !== animToken) {
           resolve();
@@ -1554,7 +1554,7 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
 
       if (isEntering) {
         const [tx, ty] = path[0];
-        await animateArc(node, curX, curY, tx, ty, 0.78, 0.96, 200, myToken);
+        await animateArc(node, curX, curY, tx, ty, 0.82, 0.96, 260, myToken);
         if (myToken !== animToken) return false;
         onStepSound?.(0);
         spawnRipple(tx, ty, pal.fill, 0.78);
@@ -1568,8 +1568,8 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
           const isCrescendo = isHighPayoff && i >= Math.max(0, path.length - 2);
           const targetScale = toPos === FINISH_POS && isLast ? 0.64 : 0.96;
           const isFinalBlow = isLast && (captureLevel === 3 || opts.winsMatch);
-          const hopLift = isCrescendo ? 0.56 + Math.max(0, captureLevel - 1) * 0.08 : 0.34;
-          const hopDur = isFinalBlow ? 190 : isCrescendo ? 125 : 85;
+          const hopLift = isCrescendo ? 0.6 + Math.max(0, captureLevel - 1) * 0.09 : 0.36;
+          const hopDur = isFinalBlow ? 240 : isCrescendo ? 160 : 110;
           await animateArc(node, curX, curY, tx, ty, hopLift, targetScale, hopDur, myToken);
           if (myToken !== animToken) return false;
           onStepSound?.(i);
@@ -1589,7 +1589,7 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
         opts.onCapture?.();
         spawnBurst(endX, endY, 'capture', pal.fill, captureLevel);
         triggerShake(captureLevel);
-        await new Promise((r) => window.setTimeout(r, [60, 95, 135][captureLevel - 1]));
+        await new Promise((r) => window.setTimeout(r, [75, 125, 185][captureLevel - 1]));
         if (myToken !== animToken) return false;
 
         const capturedFrom = Array.isArray(opts.capturedFrom) ? opts.capturedFrom : [];
@@ -1615,16 +1615,16 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
             for (let p = victimStartPos; p >= 0; p -= 1) {
               waypoints.push(rot(...getTokenGridCoords(hit.color, hit.tokenIndex, p)));
             }
-            const trackDur = Math.max(220, Math.min(500, Math.round(victimStartPos * 16)));
+            const trackDur = Math.max(320, Math.min(850, Math.round(victimStartPos * 22)));
             const [sx, sy] = waypoints[waypoints.length - 1];
             const run = waypoints.length >= 2
               ? animateReturnPath(vNode, waypoints, trackDur, myToken)
               : Promise.resolve();
             return run
-              .then(() => (myToken === animToken ? animateArc(vNode, sx, sy, hx, hy + 0.16, 0.5, 0.84, 155, myToken) : null))
+              .then(() => (myToken === animToken ? animateArc(vNode, sx, sy, hx, hy + 0.16, 0.5, 0.84, 190, myToken) : null))
               .then(() => (myToken === animToken ? squashBounce(vNode, hx, hy + 0.16, 0.84, myToken) : null));
           }
-          return animateArc(vNode, endX, endY, hx, hy + 0.16, 1.0, 0.84, 185, myToken).then(() =>
+          return animateArc(vNode, endX, endY, hx, hy + 0.16, 1.08, 0.84, 215, myToken).then(() =>
             squashBounce(vNode, hx, hy + 0.16, 0.84, myToken)
           );
         });

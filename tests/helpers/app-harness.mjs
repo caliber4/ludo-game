@@ -29,7 +29,6 @@ function createNode(tag, byId) {
     children,
     options: [],
     parentElement: null,
-    textContent: '',
     className: '',
     value: '',
     open: false,
@@ -71,6 +70,9 @@ function createNode(tag, byId) {
     showModal() { node.open = true; },
     close() { node.open = false; },
   };
+  // As in a browser, setting text removes the children.
+  let text = '';
+  Object.defineProperty(node, 'textContent', { get: () => text, set(v) { text = String(v); children.length = 0; } });
   Object.defineProperty(node, 'innerHTML', { get: () => '', set(v) { if (v === '') children.length = 0; } });
   Object.defineProperty(node, 'id', {
     get: () => currentId,

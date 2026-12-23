@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
     <title>Ludo Pro for Free4Talk</title>
-    <link rel="icon" type="image/png" href="./icon.png?v=20261223b" />
-    <link rel="stylesheet" href="./styles.css?v=20261223b" />
+    <link rel="icon" type="image/png" href="./icon.png?v=20261223e" />
+    <link rel="stylesheet" href="./styles.css?v=20261223e" />
   </head>
   <body>
     <a class="skip-link" href="#board-heading">Skip to board</a>
@@ -399,6 +399,13 @@
           <li>First player to bring every piece home wins.</li>
         </ul>
 
+        <h3 class="dialog-subhead">Focus Roll</h3>
+        <ul class="rules-list">
+          <li>The three bars on each picture fill up when luck goes against you: one bar for a roll with no move or a miss by one, two for losing a piece.</li>
+          <li>When all three are full, you can roll two different numbers and keep one. Use it now, or save it for a capture or an escape.</li>
+          <li>If neither number can move, you keep your Focus Roll. Everyone starts with two bars.</li>
+        </ul>
+
         <h3 class="dialog-subhead">Game modes</h3>
         <div class="rules-modes-grid">
           <div class="rules-mode-item"><strong>Full game</strong><span>4 pieces each</span></div>
@@ -414,12 +421,13 @@
         </ul>
 
         <h3 class="dialog-subhead">Fair dice</h3>
-        <p class="rules-summary-note">Everyone is dealt the same mix of numbers, with extra 5s and 6s once the match gets going. The order leans to keep games lively: early 6s bring pieces out, captures and close chases get more likely the longer nobody is caught, sometimes from far away, and a piece left in danger is easier to catch, and trailing players get comeback chances. Near the finish, whoever is ahead rolls plain dice for home. No roll is ever certain, and the same rules apply to every seat, including bots.</p>
+        <p class="rules-summary-note">Everyone is dealt the same mix of numbers, with extra 5s and 6s once the match gets going. The order leans to keep games lively: early 6s bring pieces out, captures and close chases get more likely the longer nobody is caught, sometimes from far away, and a piece left in danger is easier to catch, and trailing players get comeback chances. Near the finish, whoever is ahead rolls plain dice for home. A Focus Roll puts the number you leave back among your next ones, so it changes the order of your numbers, not the mix. No roll is ever certain, and the same rules apply to every seat, including bots.</p>
 
         <h3 class="dialog-subhead">Shortcuts</h3>
         <div class="rules-keys">
           <span><kbd>Space</kbd> / <kbd>R</kbd> Roll</span>
-          <span><kbd>1</kbd>–<kbd>4</kbd> Move piece</span>
+          <span><kbd>F</kbd> Focus Roll</span>
+          <span><kbd>1</kbd>–<kbd>4</kbd> Pick a piece or number</span>
           <span><kbd>Esc</kbd> Close</span>
         </div>
       </div>
@@ -597,6 +605,6 @@
 
     <div class="sr-only" id="live-announcer" aria-live="polite" aria-atomic="true"></div>
 
-    <script type="module" src="./js/app.js?v=20261223b"></script>
+    <script type="module" src="./js/app.js?v=20261223e"></script>
   </body>
 </html>

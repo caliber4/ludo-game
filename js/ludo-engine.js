@@ -193,7 +193,7 @@ export const DEFAULT_RULES = {
   diceMode: 'lively',
   matchFormat: 'sprint',
   captureToHome: false,
-  chargeEnabled: false,
+  chargeEnabled: true, // Focus Roll
   blockadeEnabled: false,
   firstWinnerEnds: false,
   teamMode: false,
@@ -224,6 +224,10 @@ const DEFAULT_BOT_STYLE_BY_COLOR = {
 };
 
 export const MAX_CHARGE = 3;
+/** Everyone starts with this much of the Focus Roll meter filled. */
+const START_CHARGE = 2;
+/** Meter gained by a player whose piece is captured. A dead roll or a miss by one gives 1. */
+const CAPTURED_CHARGE = 2;
 
 export function getFormatTokenCount(state) {
   return state?.rules?.matchFormat === 'sprint' ? 2 : TOKENS_PER_PLAYER;
@@ -740,6 +744,7 @@ export function startGame(state, rng = null) {
   next.rollCount = 0;
   next.capturesCount = createEmptyZeroMap();
   next.charge = createEmptyZeroMap();
+  if (next.rules.chargeEnabled) for (const c of active) next.charge[c] = START_CHARGE;
   next.diceBags = createFreshDiceBags(rng);
   next.director = createFreshDirector();
   if (next.rules?.diceMode === 'director') {
@@ -1825,6 +1830,17 @@ function awardCharge(next, color, amount = 1) {
   return prev < MAX_CHARGE && updated >= MAX_CHARGE;
 }
 
+/** Swaps a repeated second die for a different number, so a Focus Roll is always a real choice. */
+function drawOtherFace(next, color, face, rng) {
+  const rand = rng || Math.random;
+  const isFromBag = next.rules?.diceMode !== 'fair';
+  const pool = (isFromBag ? next.diceBags[color] : [1, 2, 3, 4, 5, 6]).filter((n) => n !== face);
+  if (pool.length === 0) return face;
+  const other = pool[Math.floor(rand() * pool.length)];
+  if (isFromBag) next.diceBags[color].splice(next.diceBags[color].indexOf(other), 1, face);
+  return other;
+}
+
 export function applyChoiceRoll(state, rng = null) {
   if (state.phase !== 'playing' || state.turnPhase !== 'roll') {
     return { state, error: 'Cannot use Focus Roll right now.', event: null };
@@ -1844,6 +1860,7 @@ export function applyChoiceRoll(state, rng = null) {
   const drought = next.telemetry?.yardDrought?.[color] || 0;
   const d1 = drawDieValue(next, color, rng);
   let d2 = drawDieValue(next, color, rng);
+  if (d2 === d1 && next.rules?.diceMode !== 'director') d2 = drawOtherFace(next, color, d1, rng);
   if (next.rules?.diceMode === 'director') {
     if (prevCooldown > 0) {
       next.director.cooldownTurns = prevCooldown - 1;
@@ -1868,12 +1885,18 @@ export function applyChoiceRoll(state, rng = null) {
       legal2.some((m) => m.finishes),
     ],
   };
+  // Two numbers that both do nothing would waste the wait, so the meter stays full.
+  const isRefunded = legal1.length === 0 && legal2.length === 0;
+  if (isRefunded) next.charge[color] = MAX_CHARGE;
   next.turnPhase = 'choose_die';
   const event = {
     type: 'choice_roll',
     color,
     diceOptions: [d1, d2],
-    message: `${COLOR_META[color].name} used Focus Roll: choose ${d1} or ${d2}.`,
+    refunded: isRefunded,
+    message: isRefunded
+      ? `${COLOR_META[color].name} used Focus Roll: ${d1} and ${d2}, no moves. The Focus Roll is kept.`
+      : `${COLOR_META[color].name} used Focus Roll: choose ${d1} or ${d2}.`,
   };
   next.lastEvent = event;
   next.seq += 1;
@@ -1889,6 +1912,11 @@ export function selectChoiceDie(state, optionIndex) {
   }
   const chosenValue = state.pendingChoice.dice[optionIndex];
   const prepared = cloneState(state);
+  ensureExtendedState(prepared);
+  // The number not taken goes back, so choosing changes the order of a player's numbers, never the mix.
+  if (['lively', 'bag'].includes(prepared.rules.diceMode)) {
+    prepared.diceBags[state.currentColor].unshift(state.pendingChoice.dice[1 - optionIndex]);
+  }
   prepared.pendingChoice = null;
   prepared.turnPhase = 'roll';
   return applyRollInternal(prepared, chosenValue, null, true);
@@ -1944,7 +1972,8 @@ function applyRollInternal(state, rollValue, rng = null, fromChoice = false) {
     next.telemetry.yardDrought[color] = 0;
   }
 
-  const nearMiss = detectNearMiss(preStakes, value);
+  // A number the player picked is not a near miss.
+  const nearMiss = fromChoice ? null : detectNearMiss(preStakes, value);
   if (nearMiss) {
     next.director.tension = Math.min(100, (next.director.tension || 0) + 14);
   }
@@ -1991,6 +2020,7 @@ function applyRollInternal(state, rollValue, rng = null, fromChoice = false) {
       dice: value,
       suspense: preStakes.level,
       nearMiss: null,
+      fromChoice,
       greedSlip,
       message: greedSlip
         ? `${name} got greedy with three 6s! Token slipped back ${greedSlip.fromPos - greedSlip.toPos} steps.`
@@ -2024,6 +2054,7 @@ function applyRollInternal(state, rollValue, rng = null, fromChoice = false) {
       dice: value,
       suspense: preStakes.level,
       nearMiss,
+      fromChoice,
       chargeReady,
       message,
     };
@@ -2057,6 +2088,7 @@ function applyRollInternal(state, rollValue, rng = null, fromChoice = false) {
     doubleSix: isDoubleSix,
     suspense: preStakes.level,
     nearMiss,
+    fromChoice,
     chargeReady: chargeReadyNearMiss,
     legalTokenIndices: legal.map((m) => m.tokenIndex),
     message: isDoubleSix ? `${message} Double 6!` : message,
@@ -2108,7 +2140,7 @@ function recordCapture(next, color, hit, scoreMult, bounty, log) {
       awardCharge(next, color, 2);
     }
   }
-  if (awardCharge(next, hit.color, 1)) log.chargeReadyVictim = true;
+  if (awardCharge(next, hit.color, CAPTURED_CHARGE)) log.chargeReadyVictim = true;
   if (lostPos >= 35) {
     director.cooldownTurns = Math.max(director.cooldownTurns, next.turnOrder.length * 2);
     director.tension = Math.max(0, (director.tension || 0) - 35);
@@ -2722,7 +2754,7 @@ function applyMoveFast(state, color, move) {
     for (const hit of move.captures) {
       next.tokens[hit.color][hit.tokenIndex] = -1;
       if (next.rules?.chargeEnabled) {
-        next.charge[hit.color] = Math.min(MAX_CHARGE, (next.charge[hit.color] || 0) + 1);
+        next.charge[hit.color] = Math.min(MAX_CHARGE, (next.charge[hit.color] || 0) + CAPTURED_CHARGE);
       }
     }
   }

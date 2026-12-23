@@ -31,7 +31,8 @@ Covers `js/app.js` (`3668` lines), `js/free4talk.js` (`338` lines), and `js/soun
 | Guest -> Owner | `RECLAIM_SEAT` | TCP | Playing only; reclaims bot seat where `replacedOwnerId === from` |
 | Guest -> Owner | `HAND_TO_BOT` | TCP | Playing only, `isBotsEnabled()`; hands own seat to bot (`reason: 'voluntary'`) |
 | Guest -> Owner | `TRANSFER_SEAT` | TCP | Playing only; `{ color, targetId }` transfers own unfinished seat to a present, unseated viewer (host may also transfer bot/away seats locally) |
-| Guest -> Owner | `ROLL_DICE` | TCP | Playing + `turnPhase === 'roll'`; deferred via `runOrDeferOwnerTurnAction` if animating |
+| Guest -> Owner | `ROLL_DICE` | TCP | `{ focus? }` (`true` spends a full Focus Roll meter; the engine rejects it otherwise). Playing + `turnPhase === 'roll'`; deferred via `runOrDeferOwnerTurnAction` if animating |
+| Guest -> Owner | `CHOOSE_DIE` | TCP | `{ index }` `0` or `1`; playing + `turnPhase === 'choose_die'`, current seat owner only |
 | Guest -> Owner | `MOVE_TOKEN` | TCP | Playing + `turnPhase === 'move'`, valid `tokenIndex` `0..3` |
 | Owner -> Guest | `STATE_SYNC` | TCP | `{ sessionId, forceSync, state: sanitizeStateForGuest(app.state), history, turnLeftMs, rushLeftMs }` (milliseconds remaining, so device clocks do not matter) |
 | Owner -> Guest | `TURN_TIMER` | TCP | `{ seq, turnLeftMs }` sent after host move animation finishes; queued behind guest animations |
@@ -52,7 +53,7 @@ Covers `js/app.js` (`3668` lines), `js/free4talk.js` (`338` lines), and `js/soun
 - **Lobby auto-seating**: arriving participants fill `['ruby', 'saffron', 'emerald', 'sapphire']` unless seats are locked or they left a seat on purpose (`declinedAutoSeatIds`).
 - **Network/tab recovery**: `offline`/`online` and `visibilitychange` trigger a forced broadcast (host) or a resync request with retries (guest).
 - **Rematch (`renderRematch`)**: guests press `Play again` to say they are in; the host sees how many are ready and starts the match.
-- **Automation (`scheduleAutomation`, `L2051`)**: bots, single legal moves, and skips for away seats.
+- **Automation (`scheduleAutomation`)**: bots, single legal moves, Focus Rolls with at most one playable number (`scheduleDieChoice`), and skips for away seats.
 
 ## 4. `localStorage` Keys, Online-Only Flow & Shortcuts
 
@@ -61,7 +62,8 @@ Covers `js/app.js` (`3668` lines), `js/free4talk.js` (`338` lines), and `js/soun
 - **POV Rotation (`L980`)**: `POV_BASE_ROTATION`: `{ ruby: 3, emerald: 2, saffron: 1, sapphire: 0 }` (places local player's home yard bottom-left); effective rotation = `(base + app.rotationOffset) % 4`.
 - **Keyboard Shortcuts (`L3413`)**: Blocked when minimized, inside `<dialog>`, or focused on `INPUT`/`SELECT`/`TEXTAREA`:
   - `R` or `Space`: Roll die (`turnPhase === 'roll'`).
-  - `1`-`4`: Move token `0..3`.
+  - `F`: Focus Roll when the meter is full.
+  - `1`-`4`: Move token `0..3`, or `1`/`2` to keep a Focus Roll number.
 
 ## 5. Audio Engine (`js/sound.js`)
 

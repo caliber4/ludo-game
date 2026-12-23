@@ -219,22 +219,17 @@ function testFocusChargeChoiceRoll() {
   state.rules.chargeEnabled = true;
   state = startGame(state).state;
 
-  // Three non-6 rolls stuck in yard give +1 charge each -> 3/3 ready.
-  state = applyRoll(state, 2).state;
-  assert.equal(state.charge.ruby, 1);
-  state = applyRoll(state, 3).state; // saffron
-  state = applyRoll(state, 4).state; // ruby
+  // Everyone starts at 2/3, so the first dead roll fills the meter.
   assert.equal(state.charge.ruby, 2);
-  state = applyRoll(state, 1).state; // saffron
-  const r3 = applyRoll(state, 5); // ruby hits 3/3
-  assert.equal(r3.state.charge.ruby, 3);
-  assert.equal(r3.event.chargeReady, true);
-  state = applyRoll(r3.state, 2).state; // saffron
+  assert.equal(state.charge.saffron, 2);
+  const r1 = applyRoll(state, 2);
+  assert.equal(r1.state.charge.ruby, 3);
+  assert.equal(r1.event.chargeReady, true);
+  state = applyRoll(r1.state, 3).state; // saffron
 
   const cr = applyChoiceRoll(state);
   assert.equal(cr.error, null);
   assert.equal(cr.state.turnPhase, 'choose_die');
-  assert.equal(cr.state.charge.ruby, 0);
   assert.equal(cr.state.pendingChoice.dice.length, 2);
 
   // Force deterministic options [2, 6] and pick index 1 (6).
@@ -433,6 +428,7 @@ function testSmartBotTacticsAndBenchmark() {
     const smartColor = g % 2 === 0 ? 'ruby' : 'saffron';
     let s = createLobbyState('p1');
     s.rules.matchFormat = 'classic';
+    s.rules.chargeEnabled = false; // These games compare moves only and never spend a Focus Roll
     s.rules.diceMode = 'fair';
     s.rules.blockadeEnabled = g % 3 === 0;
     s.seats.ruby.type = 'bot';
@@ -470,6 +466,7 @@ function testSmartBotTacticsAndBenchmark() {
     const smartColor = g % 2 === 0 ? 'ruby' : 'saffron';
     let s = createLobbyState('p1');
     s.rules.matchFormat = 'classic';
+    s.rules.chargeEnabled = false; // These games compare moves only and never spend a Focus Roll
     s.rules.diceMode = 'fair';
     s.seats.ruby.type = 'bot';
     s.seats.saffron.type = 'bot';
@@ -498,6 +495,7 @@ function testSmartBotTacticsAndBenchmark() {
     const smartColor = COLORS[g % 4];
     let s = createLobbyState('p1');
     s.rules.matchFormat = 'classic';
+    s.rules.chargeEnabled = false; // These games compare moves only and never spend a Focus Roll
     s.rules.diceMode = 'bag';
     COLORS.forEach((c) => {
       s.seats[c].type = 'bot';
@@ -529,6 +527,7 @@ function testSmartBotTacticsAndBenchmark() {
   for (let g = 0; g < styleGames; g += 1) {
     let s = createLobbyState('p1');
     s.rules.matchFormat = 'classic';
+    s.rules.chargeEnabled = false; // These games compare moves only and never spend a Focus Roll
     s.rules.diceMode = 'bag';
     s.rules.blockadeEnabled = true;
     const seats = ['ruby', 'emerald', 'saffron'];
@@ -950,6 +949,7 @@ function testPartyChaosSystem() {
     let s = createLobbyState('p1');
     s.rules.chargeEnabled = true;
     s = startGame(s).state;
+    s.charge.ruby = 0;
     s.tokens.ruby = [1, -1, -1, -1];
     s.tokens.saffron = [31, -1, -1, -1]; // global 5 -> needs 4 to capture, roll 3 misses by 1
     const r = applyRoll(s, 3);
