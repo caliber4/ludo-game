@@ -22,13 +22,13 @@
 
 All `getElementById` refs in `js/app.js` are verified by test against `index.html`:
 
-- **Header**: `#match-mode-badge`, `#conn-status`, `#btn-sound`, `#btn-rules`, `#btn-settings`, `#btn-lobby`.
+- **Header**: `#match-mode-badge`, `#conn-status`, `#btn-sound`, `#btn-rules`, `#btn-supporters`, `#btn-settings`, `#btn-lobby`.
 - **Notice & minimized**: `#notice-banner`, `#minimized-view` (`#min-emblem`, `#min-title`, `#min-sub`, `#min-die`).
 - **Board & connection states**: `#board-mount`, `#table-rail`, `#loading-panel` (`#connect-title`, `#connect-note`, `#btn-retry-connect`, `#btn-open-f4t`), `#host-away-panel` (`#host-away-note`).
 - **Turn card**: `#turn-panel`, `#turn-emblem`, `#turn-player`, `#rush-clock`, `#turn-timer` (`#turn-timer-label`, `#turn-timer-val`, `#turn-timer-fill`), `#dice-zone` (`#btn-roll`, `#die-face`, `#roll-primary`, `#roll-secondary`), `#turn-status` (visible line under the die: what to do next), `#btn-show-results`, `#turn-hint`, `#reactions-row` (online only).
 - **Lobby**: `#btn-seat-room`, `#lobby-note`, `#player-count-row`, `#format-preset-row`, `#format-note`, `#lobby-seats`, `#rules-accordion` ("More rules": `#opt-turn-timer`, `#opt-triple-six`, `#opt-capture-to-home`, `#opt-first-winner`, `#opt-team-mode`, `#opt-seats-locked`, `#opt-enable-bots`), `#lobby-error`, `#btn-start`.
 - **Players**: `#players-panel` (`#player-list`). Away seats show `Away` and, for the host, `Remove`.
-- **Dialogs**: `#victory-dialog` (`#standings-list`, `#rematch-status`, `#btn-play-again`, `#btn-rematch`), `#rules-dialog` (`#rules-turn`, `#btn-rules-turn`), `#settings-dialog` (`#settings-turn`, `#btn-settings-turn`, theme, board direction, sound, `#settings-history`, `#settings-room`, `#btn-resync`, `#settings-stats`), `#confirm-lobby-dialog`, `#remove-dialog`, `#leave-dialog`, `#live-announcer`.
+- **Dialogs**: `#victory-dialog` (`#standings-list`, `#rematch-status`, `#btn-play-again`, `#btn-rematch`), `#rules-dialog` (`#rules-turn`, `#btn-rules-turn`), `#supporters-dialog` (`#supporters-turn`, `#btn-supporters-turn`, `#supporters-list`), `#settings-dialog` (`#settings-turn`, `#btn-settings-turn`, theme, board direction, sound, `#settings-history`, `#settings-room`, `#btn-resync`, `#settings-stats`), `#confirm-lobby-dialog`, `#remove-dialog`, `#leave-dialog`, `#live-announcer`.
 
 ## 3. `styles.css` Tokens, Themes & Breakpoints (`2374` lines)
 

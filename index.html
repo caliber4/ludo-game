@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
     <title>Ludo Pro for Free4Talk</title>
-    <link rel="icon" type="image/png" href="./icon.png?v=20261222l" />
-    <link rel="stylesheet" href="./styles.css?v=20261222l" />
+    <link rel="icon" type="image/png" href="./icon.png?v=20261223b" />
+    <link rel="stylesheet" href="./styles.css?v=20261223b" />
   </head>
   <body>
     <a class="skip-link" href="#board-heading">Skip to board</a>
@@ -47,6 +47,18 @@
           >
             <span class="btn-icon" aria-hidden="true" id="rules-icon"></span>
             <span class="tool-label">Rules</span>
+          </button>
+
+          <button
+            type="button"
+            class="tool-btn"
+            id="btn-supporters"
+            aria-label="Supporters"
+            aria-haspopup="dialog"
+            aria-controls="supporters-dialog"
+          >
+            <span class="btn-icon" aria-hidden="true" id="supporters-icon"></span>
+            <span class="tool-label">Supporters</span>
           </button>
 
           <button
@@ -140,6 +152,8 @@
                 </span>
               </button>
             </div>
+
+            <div class="move-picker" id="move-picker" role="group" aria-label="Choose a piece to move" hidden></div>
 
             <div class="turn-status-row">
               <p class="turn-status" id="turn-status" aria-hidden="true"></p>
@@ -411,6 +425,23 @@
       </div>
     </dialog>
 
+    <!-- Supporters Dialog -->
+    <dialog class="app-dialog" id="supporters-dialog" aria-labelledby="supporters-title">
+      <div class="dialog-body">
+        <div class="dialog-head">
+          <h2 class="dialog-title" id="supporters-title">Supporters</h2>
+          <button type="button" class="close-btn" id="btn-supporters-close" aria-label="Close supporters">Close</button>
+        </div>
+        <div class="dialog-turn" id="supporters-turn" hidden>
+          <span class="dialog-turn-text" id="supporters-turn-text"></span>
+          <button type="button" class="primary-btn" id="btn-supporters-turn">Back to board</button>
+        </div>
+        <p class="supporters-intro">Thank you to the players who reported bugs, shared feedback, and helped make Ludo Pro better.</p>
+        <ul class="supporters-grid" id="supporters-list"></ul>
+        <p class="panel-note supporters-footer">Found a bug or have an idea? Share it with kidnapper in the Free4Talk room.</p>
+      </div>
+    </dialog>
+
     <!-- Settings Dialog -->
     <dialog class="app-dialog" id="settings-dialog" aria-labelledby="settings-title">
       <div class="dialog-body">
@@ -566,6 +597,6 @@
 
     <div class="sr-only" id="live-announcer" aria-live="polite" aria-atomic="true"></div>
 
-    <script type="module" src="./js/app.js?v=20261222l"></script>
+    <script type="module" src="./js/app.js?v=20261223b"></script>
   </body>
 </html>

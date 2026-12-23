@@ -534,3 +534,56 @@ test('forceSync cancels a stuck guest animation immediately', async () => {
     app.stop();
   }
 });
+
+test('Guest sees immediate rolling feedback on tap without waiting for host ROLL_START', async () => {
+  const app = await loadApp();
+  try {
+    app.send({ cmd: 'ME', data: { id: 'guest', role: 'GUEST' } });
+    app.participants('host', 'guest');
+    app.send({ cmd: 'READY' });
+    const state = match();
+    state.currentColor = 'saffron';
+    state.turnPhase = 'roll';
+    state.dice = 0;
+    app.message('host', { type: 'STATE_SYNC', sessionId: 's', forceSync: true, state, turnLeftMs: 10000 });
+    assert.ok(await until(() => !app.el('btn-roll').disabled));
+
+    app.el('btn-roll').click();
+    assert.equal(app.el('btn-roll').disabled, true);
+    assert.equal(app.el('turn-status').textContent, 'Rolling…');
+    assert.equal(app.el('roll-primary').textContent, 'Rolling…');
+  } finally {
+    app.stop();
+  }
+});
+
+test('Move picker lists action-coded pills and sends MOVE_TOKEN on click', async () => {
+  const app = await loadApp();
+  try {
+    app.send({ cmd: 'ME', data: { id: 'guest', role: 'GUEST' } });
+    app.participants('host', 'guest');
+    app.send({ cmd: 'READY' });
+    const state = match({ rules: { matchFormat: 'classic' } });
+    state.currentColor = 'saffron';
+    state.turnPhase = 'move';
+    state.dice = 6;
+    // saffron start is global 26; ruby start is global 0 -> ruby pos 26 is saffron pos 0
+    // Place ruby at global 32 (ruby pos 32) so saffron 0 + 6 = 6 captures ruby.
+    state.tokens.saffron = [0, 50, -1, 10];
+    state.tokens.ruby = [32, -1, -1, -1];
+    app.message('host', { type: 'STATE_SYNC', sessionId: 's', forceSync: true, state, turnLeftMs: 10000 });
+    assert.ok(await until(() => app.el('move-picker').hidden === false));
+
+    const buttons = app.el('move-picker').children;
+    assert.equal(buttons.length, 4);
+    assert.equal(buttons[0].children[1].textContent, 'Cut!');
+    assert.equal(buttons[1].children[1].textContent, 'Home');
+    assert.equal(buttons[2].children[1].textContent, 'Out');
+    assert.equal(buttons[3].children[1].textContent, '+6');
+
+    buttons[0].click();
+    assert.deepEqual(app.sent('MOVE_TOKEN').map((m) => m.tokenIndex), [0]);
+  } finally {
+    app.stop();
+  }
+});

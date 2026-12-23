@@ -438,14 +438,14 @@ export function createDiceRenderer(host) {
     // 179ms:  Quiet audio tail
     const HIT2_OFFSET_MS = 30;
     const HIT3_OFFSET_MS = 95;
-    const AUDIO_TAIL_MS = 215;
+    const AUDIO_TAIL_MS = 150;
 
-    const tossMs = Math.max(150, Math.min(340, durationMs));
+    const tossMs = Math.max(115, Math.min(290, durationMs));
     const hit2Ms = tossMs + HIT2_OFFSET_MS;
     const postMs = isSix
-      ? Math.max(AUDIO_TAIL_MS, HIT3_OFFSET_MS + 235)
+      ? Math.max(AUDIO_TAIL_MS, HIT3_OFFSET_MS + 145)
       : isMiss
-        ? Math.max(AUDIO_TAIL_MS, HIT3_OFFSET_MS + 185)
+        ? Math.max(AUDIO_TAIL_MS, HIT3_OFFSET_MS + 115)
         : AUDIO_TAIL_MS;
     const totalMs = tossMs + postMs;
 
@@ -589,13 +589,13 @@ export function createDiceRenderer(host) {
           if (elapsed >= tossMs + HIT3_OFFSET_MS) {
             const t3 = elapsed - (tossMs + HIT3_OFFSET_MS);
             if (isSix) {
-              const s6 = clamp01(t3 / 235);
+              const s6 = clamp01(t3 / 145);
               const pop = Math.sin(s6 * Math.PI) * (1 - s6 * 0.35) * 0.1;
               scaleX += pop;
               scaleY += pop;
               ringProgress = s6;
             } else if (isMiss) {
-              const sm = clamp01(t3 / 185);
+              const sm = clamp01(t3 / 115);
               offsetX = Math.sin(sm * Math.PI * 3) * (1 - sm) * 2.5;
             }
           }

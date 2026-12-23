@@ -23,17 +23,19 @@ import {
   getMoveLegs,
   getFormatTokenCount,
   getFinishedTokenCount,
+  getGlobalTrackIndex,
+  STAR_TRACK_INDICES,
   applyRoll,
   applyMove,
   skipTurn,
   removePlayer,
   chooseBotMove,
   activeSeatColors,
-} from './ludo-engine.js?v=20261222l';
-import { createBoardRenderer } from './ui-board.js?v=20261222l';
-import { createFree4TalkBridge, ROLE, DISPLAY_MODE } from './free4talk.js?v=20261222l';
-import { createSoundEngine } from './sound.js?v=20261222l';
-import { createDiceRenderer } from './dice-canvas.js?v=20261222l';
+} from './ludo-engine.js?v=20261223b';
+import { createBoardRenderer } from './ui-board.js?v=20261223b';
+import { createFree4TalkBridge, ROLE, DISPLAY_MODE } from './free4talk.js?v=20261223b';
+import { createSoundEngine } from './sound.js?v=20261223b';
+import { createDiceRenderer } from './dice-canvas.js?v=20261223b';
 
 const STORAGE_THEME = 'royal_ludo_theme';
 const STORAGE_MUTED = 'royal_ludo_muted';
@@ -123,6 +125,9 @@ function renderIconSvg(name) {
   if (name === 'rotate') {
     return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>`;
   }
+  if (name === 'supporters') {
+    return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>`;
+  }
   if (name === 'settings') {
     return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>`;
   }
@@ -130,6 +135,19 @@ function renderIconSvg(name) {
 }
 
 const CROWN_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18L2 8l5.5 4L12 5l4.5 7L22 8l-1 10H3z" fill="#F8DA16" stroke="#16202E" stroke-width="1.8" stroke-linejoin="round"/><rect x="3" y="18" width="18" height="3" rx="1" fill="#E6B800" stroke="#16202E" stroke-width="1.6"/></svg>`;
+
+const SUPPORTER_STAR_SVG = `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="12,2.5 14.9,8.5 21.5,9.4 16.7,14 17.8,20.5 12,17.4 6.2,20.5 7.3,14 2.5,9.4 9.1,8.5"/></svg>`;
+
+// Players who helped improve Ludo Pro with bug reports and feedback.
+// Optional `note` property can be added per supporter later if needed.
+const SUPPORTERS = [
+  { name: 'Vector', color: 'ruby' },
+  { name: 'Evolet', color: 'emerald' },
+  { name: 'Virtuoso', color: 'saffron' },
+  { name: 'Tulip', color: 'sapphire' },
+  { name: 'TC', color: 'ruby' },
+  { name: 'Sultan', color: 'emerald' },
+];
 
 const REACTION_LABELS = {
   nice: 'Flex!',
@@ -163,6 +181,8 @@ const dom = {
   soundLabel: document.getElementById('sound-label'),
   btnRules: document.getElementById('btn-rules'),
   rulesIcon: document.getElementById('rules-icon'),
+  btnSupporters: document.getElementById('btn-supporters'),
+  supportersIcon: document.getElementById('supporters-icon'),
   btnSettings: document.getElementById('btn-settings'),
   settingsIcon: document.getElementById('settings-icon'),
   btnResync: document.getElementById('btn-resync'),
@@ -200,6 +220,7 @@ const dom = {
   rollHandCue: document.getElementById('roll-hand-cue'),
   rollPrimary: document.getElementById('roll-primary'),
   rollSecondary: document.getElementById('roll-secondary'),
+  movePicker: document.getElementById('move-picker'),
   turnStatus: document.getElementById('turn-status'),
   turnTimer: document.getElementById('turn-timer'),
   turnTimerVal: document.getElementById('turn-timer-val'),
@@ -249,6 +270,9 @@ const dom = {
   btnVictoryClose: document.getElementById('btn-victory-close'),
   rulesDialog: document.getElementById('rules-dialog'),
   btnRulesClose: document.getElementById('btn-rules-close'),
+  supportersDialog: document.getElementById('supporters-dialog'),
+  btnSupportersClose: document.getElementById('btn-supporters-close'),
+  supportersList: document.getElementById('supporters-list'),
   settingsDialog: document.getElementById('settings-dialog'),
   btnSettingsClose: document.getElementById('btn-settings-close'),
   setTheme: document.getElementById('set-theme'),
@@ -282,6 +306,9 @@ const dom = {
   rulesTurn: document.getElementById('rules-turn'),
   rulesTurnText: document.getElementById('rules-turn-text'),
   btnRulesTurn: document.getElementById('btn-rules-turn'),
+  supportersTurn: document.getElementById('supporters-turn'),
+  supportersTurnText: document.getElementById('supporters-turn-text'),
+  btnSupportersTurn: document.getElementById('btn-supporters-turn'),
   settingsTurn: document.getElementById('settings-turn'),
   settingsTurnText: document.getElementById('settings-turn-text'),
   btnSettingsTurn: document.getElementById('btn-settings-turn'),
@@ -396,6 +423,8 @@ const app = {
   lastSyncedSessionId: '',
   syncedFromOwner: false,
   guestReceivedRollStart: false,
+  guestSentRoll: false,
+  bufferedRollAt: 0,
   guestSyncQueue: Promise.resolve(),
   lastQueuedSyncSeq: -1,
   lastQueuedSyncPhase: '',
@@ -508,6 +537,7 @@ function updateToolbarButtons() {
   dom.btnSound.setAttribute('aria-pressed', String(userMuted));
   dom.btnSound.setAttribute('aria-label', 'Mute sound');
   dom.rulesIcon.innerHTML = renderIconSvg('help');
+  if (dom.supportersIcon) dom.supportersIcon.innerHTML = renderIconSvg('supporters');
   dom.lobbyIcon.innerHTML = renderIconSvg('lobby');
   dom.settingsIcon.innerHTML = renderIconSvg('settings');
   const volPct = Math.round(sound.getVolume() * 100);
@@ -516,6 +546,41 @@ function updateToolbarButtons() {
   dom.setMuted.checked = userMuted;
   dom.setVolume.value = String(volPct);
   dom.setVolumeVal.textContent = `${volPct}%`;
+}
+
+function renderSupportersList() {
+  if (!dom.supportersList) return;
+  if (dom.supportersList.children && dom.supportersList.children.length > 0) return;
+  dom.supportersList.innerHTML = '';
+  SUPPORTERS.forEach((supporter, index) => {
+    const color = supporter.color || COLORS[index % COLORS.length];
+    const item = document.createElement('li');
+    item.className = `supporter-card supporter-card--${color}`;
+
+    const badge = document.createElement('span');
+    badge.className = 'supporter-badge';
+    badge.setAttribute('aria-hidden', 'true');
+    badge.innerHTML = SUPPORTER_STAR_SVG;
+
+    const meta = document.createElement('span');
+    meta.className = 'supporter-meta';
+
+    const name = document.createElement('span');
+    name.className = 'supporter-name';
+    name.textContent = supporter.name;
+    meta.appendChild(name);
+
+    if (supporter.note) {
+      const note = document.createElement('span');
+      note.className = 'supporter-note';
+      note.textContent = supporter.note;
+      meta.appendChild(note);
+    }
+
+    item.appendChild(badge);
+    item.appendChild(meta);
+    dom.supportersList.appendChild(item);
+  });
 }
 
 function renderSettingsDialog() {
@@ -670,6 +735,8 @@ function cancelAnimations() {
   app.moveAnimToken += 1;
   app.rollingAnim = false;
   app.guestReceivedRollStart = false;
+  app.guestSentRoll = false;
+  app.bufferedRollAt = 0;
   app.deferredOwnerActions = [];
   clearRollRecoveryTimer();
   dom.dieFace.classList.remove('is-rolling', 'is-waiting-roll', 'is-six', 'is-miss');
@@ -700,8 +767,10 @@ function renderTurnReminders() {
   const text = sec === null ? 'Your turn' : `Your turn: ${sec}s left`;
   for (const [bar, label] of [
     [dom.rulesTurn, dom.rulesTurnText],
+    [dom.supportersTurn, dom.supportersTurnText],
     [dom.settingsTurn, dom.settingsTurnText],
   ]) {
+    if (!bar || !label) continue;
     bar.hidden = !mine;
     label.textContent = mine ? text : '';
   }
@@ -812,6 +881,7 @@ function startGuestRollRecovery() {
     if (app.mode !== 'f4t' || isAuthority()) return;
     app.rollingAnim = false;
     app.guestReceivedRollStart = false;
+    app.guestSentRoll = false;
     dom.dieFace.classList.remove('is-rolling', 'is-waiting-roll');
     renderAll();
     const ownerId = findOwnerId();
@@ -1379,6 +1449,7 @@ function syncF4tPresenceAndSeats() {
       stopRushTimer();
       app.rollingAnim = false;
       app.guestReceivedRollStart = false;
+      app.guestSentRoll = false;
       dom.dieFace.classList.remove('is-rolling', 'is-waiting-roll');
       app.lastQueuedSyncSeq = -1;
       app.lastQueuedSyncPhase = '';
@@ -1553,6 +1624,7 @@ const bridge = createFree4TalkBridge({
       clearRollRecoveryTimer();
       app.rollingAnim = false;
       app.guestReceivedRollStart = false;
+      app.guestSentRoll = false;
       dom.dieFace.classList.remove('is-rolling', 'is-waiting-roll');
       scheduleAutomation();
       broadcastState();
@@ -1575,6 +1647,7 @@ const bridge = createFree4TalkBridge({
     sound.setMinimizedMuted(isMin);
     if (isMin) {
       if (dom.rulesDialog.open) dom.rulesDialog.close();
+      if (dom.supportersDialog?.open) dom.supportersDialog.close();
       if (dom.settingsDialog.open) dom.settingsDialog.close();
       if (dom.victoryDialog.open) dom.victoryDialog.close();
       if (dom.confirmLobbyDialog.open) dom.confirmLobbyDialog.close();
@@ -1859,10 +1932,16 @@ function handleGuestMessage(from, msg) {
     stopTurnTimer();
     app.rollingAnim = true;
     app.guestReceivedRollStart = true;
+    const alreadyShook = app.guestSentRoll;
+    app.guestSentRoll = false;
     dom.btnRoll.disabled = true;
+    dom.turnStatus.textContent = 'Rolling…';
+    dom.rollPrimary.textContent = 'Rolling…';
     dom.dieFace.classList.remove('is-six', 'is-miss');
     dom.dieFace.classList.add('is-rolling');
-    sound.playDiceShake(msg.suspense || 'normal');
+    if (!alreadyShook) {
+      sound.playDiceShake(msg.suspense || 'normal');
+    }
     startGuestRollRecovery();
     return;
   }
@@ -1914,6 +1993,7 @@ function handleGuestMessage(from, msg) {
         clearRollRecoveryTimer();
         app.rollingAnim = false;
         app.guestReceivedRollStart = false;
+        app.guestSentRoll = false;
         dom.dieFace.classList.remove('is-rolling', 'is-waiting-roll');
         renderAll();
       });
@@ -1971,8 +2051,9 @@ async function applyGuestStateSync(incoming, historyCopy, syncedTurnEndsAt, isNe
   let moveResult = null;
   if (isNewRollEvent) {
     app.lastProcessedRollKey = rollKey;
-    const quickFinish = Boolean(app.guestReceivedRollStart);
+    const quickFinish = Boolean(app.guestReceivedRollStart || app.guestSentRoll);
     app.guestReceivedRollStart = false;
+    app.guestSentRoll = false;
     let rollGuardTimer = null;
     try {
       await Promise.race([
@@ -1991,9 +2072,10 @@ async function applyGuestStateSync(incoming, historyCopy, syncedTurnEndsAt, isNe
       if (rollGuardTimer !== null) window.clearTimeout(rollGuardTimer);
     }
   } else {
-    if (app.rollingAnim || app.guestReceivedRollStart) {
+    if (app.rollingAnim || app.guestReceivedRollStart || app.guestSentRoll) {
       app.rollingAnim = false;
       app.guestReceivedRollStart = false;
+      app.guestSentRoll = false;
     }
     dom.dieFace.classList.remove('is-rolling', 'is-waiting-roll');
     if (isInitialGuestSync && isRollEventType) {
@@ -2160,7 +2242,7 @@ async function runDiceTumble(finalValue, outcomeType = 'rolled', quickFinish = f
   try {
     if (diceCanvas) {
       const isTense = suspense === 'high' || suspense === 'clutch';
-      const tossMs = quickFinish ? (isTense ? 200 : 160) : { high: 270, clutch: 300 }[suspense] || 230;
+      const tossMs = quickFinish ? (isTense ? 150 : 120) : { high: 210, clutch: 240 }[suspense] || 180;
       const ok = await diceCanvas.roll(finalValue, {
         durationMs: tossMs,
         isSix: finalValue === 6 && outcomeType !== 'triple_six',
@@ -2170,7 +2252,7 @@ async function runDiceTumble(finalValue, outcomeType = 'rolled', quickFinish = f
       });
       if (!ok || token !== app.diceRollToken) return false;
     } else if (!reduced) {
-      await new Promise((r) => window.setTimeout(r, quickFinish ? 160 : 230));
+      await new Promise((r) => window.setTimeout(r, quickFinish ? 120 : 180));
     }
 
     if (token !== app.diceRollToken) return false;
@@ -2184,7 +2266,7 @@ async function runDiceTumble(finalValue, outcomeType = 'rolled', quickFinish = f
     if (outcomeType === 'triple_six') {
       sound.playForfeit();
       board.showCallout('Three 6s. Turn lost', 'miss');
-      await new Promise((r) => window.setTimeout(r, reduced ? 120 : 220));
+      await new Promise((r) => window.setTimeout(r, reduced ? 50 : 110));
     } else if (outcomeType === 'no_moves') {
       if (nearMiss) {
         sound.playNearMiss();
@@ -2192,17 +2274,17 @@ async function runDiceTumble(finalValue, outcomeType = 'rolled', quickFinish = f
       } else {
         board.showCallout(`${finalValue}: no moves`, 'miss');
       }
-      await new Promise((r) => window.setTimeout(r, reduced ? 100 : 180));
+      await new Promise((r) => window.setTimeout(r, reduced ? 40 : 90));
     } else if (finalValue === 6) {
       const isDoubleSix = app.state.consecutiveSixes === 2;
       board.showCallout(isDoubleSix ? 'Double 6! Roll again' : '6! Roll again', 'six');
-      await new Promise((r) => window.setTimeout(r, reduced ? 60 : isDoubleSix ? 160 : 100));
+      await new Promise((r) => window.setTimeout(r, reduced ? 30 : isDoubleSix ? 90 : 50));
     } else if (nearMiss) {
       sound.playNearMiss();
       board.showCallout(nearMiss.kind === 'match_point' ? 'Missed win by 1!' : 'Missed capture by 1!', 'miss');
-      await new Promise((r) => window.setTimeout(r, reduced ? 60 : 140));
-    } else {
-      await new Promise((r) => window.setTimeout(r, reduced ? 20 : 60));
+      await new Promise((r) => window.setTimeout(r, reduced ? 30 : 80));
+    } else if (!reduced) {
+      await new Promise((r) => window.setTimeout(r, 20));
     }
 
     if (token !== app.diceRollToken) {
@@ -2234,8 +2316,14 @@ function maybePlayTurnAlert() {
 function handleRollRequest() {
   sound.unlock();
   if (app.state.phase !== 'playing' || app.state.turnPhase !== 'roll') return;
-  if (board.isAnimating() || app.rollingAnim) return;
   if (!isLocalUsersTurn()) return;
+  if (board.isAnimating()) {
+    // Remember a quick tap/key pressed during the tail end of the prior move handoff.
+    if (!app.rollingAnim) app.bufferedRollAt = Date.now();
+    return;
+  }
+  if (app.rollingAnim) return;
+  app.bufferedRollAt = 0;
   if (!app.hasRolledOnce) {
     app.hasRolledOnce = true;
     if (dom.rollHandCue) dom.rollHandCue.hidden = true;
@@ -2250,8 +2338,12 @@ function handleRollRequest() {
     if (ownerId && bridge.sendTcp(ownerId, { type: 'ROLL_DICE' })) {
       stopTurnTimer();
       app.rollingAnim = true;
+      app.guestSentRoll = true;
       dom.btnRoll.disabled = true;
+      dom.turnStatus.textContent = 'Rolling…';
+      dom.rollPrimary.textContent = 'Rolling…';
       dom.dieFace.classList.add('is-rolling', 'is-waiting-roll');
+      sound.playDiceShake('normal');
       startGuestRollRecovery();
     }
     return;
@@ -2376,10 +2468,18 @@ function enqueueDeferredOwnerAction(fn) {
 }
 
 function flushDeferredOwnerAction() {
-  if (!Array.isArray(app.deferredOwnerActions)) return;
-  while (app.deferredOwnerActions.length > 0 && !app.rollingAnim && !board.isAnimating()) {
-    const next = app.deferredOwnerActions.shift();
-    next();
+  if (Array.isArray(app.deferredOwnerActions)) {
+    while (app.deferredOwnerActions.length > 0 && !app.rollingAnim && !board.isAnimating()) {
+      const next = app.deferredOwnerActions.shift();
+      next();
+    }
+  }
+  if (app.bufferedRollAt && !app.rollingAnim && !board.isAnimating()) {
+    const fresh = Date.now() - app.bufferedRollAt <= 1200;
+    app.bufferedRollAt = 0;
+    if (fresh && app.state.phase === 'playing' && app.state.turnPhase === 'roll' && isLocalUsersTurn()) {
+      handleRollRequest();
+    }
   }
 }
 
@@ -3045,11 +3145,11 @@ function renderTurnCard() {
   dom.turnHint.textContent = lastMessage;
 
   dom.btnRoll.className = `roll-btn roll-btn--${color}`;
-  if (!app.rollingAnim) {
-    setDieFaceValue(app.state.dice || app.displayDice || 0);
-  }
   const canRoll =
     !isFinished && myTurn && app.state.turnPhase === 'roll' && !board.isAnimating() && !app.rollingAnim;
+  if (!app.rollingAnim) {
+    setDieFaceValue(canRoll && !app.state.dice ? 0 : app.state.dice || app.displayDice || 0);
+  }
   dom.btnRoll.disabled = !canRoll;
   for (const [podColor, ref] of cornerPodRefs.entries()) {
     ref.pod.classList.toggle('is-ready-roll', canRoll && podColor === color);
@@ -3597,7 +3697,7 @@ function renderCornerPods() {
       if (dom.btnRoll && dom.btnRoll.parentElement !== ref.dieSlot) {
         ref.dieSlot.appendChild(dom.btnRoll);
         if (!app.rollingAnim) {
-          setDieFaceValue(app.state.dice || app.displayDice || 0);
+          setDieFaceValue(readyToRoll && !app.state.dice ? 0 : app.state.dice || app.displayDice || 0);
         }
       }
     } else {
@@ -4200,6 +4300,87 @@ function renderConnectPanel() {
   dom.btnOpenF4t.hidden = app.mode !== 'outside';
 }
 
+function formatMoveTag(state, color, move) {
+  if (move.captures && move.captures.length > 0) return { text: 'Cut!', tone: 'capture' };
+  if (move.finishes) return { text: 'Home', tone: 'home' };
+  if (move.entersPlay) return { text: 'Out', tone: 'enter' };
+  const gIdx = getGlobalTrackIndex(color, move.toPos);
+  if (gIdx !== null && (STAR_TRACK_INDICES.has(gIdx) || gIdx % 13 === 0)) {
+    return { text: 'Safe', tone: 'safe' };
+  }
+  return { text: `+${state.dice}`, tone: 'normal' };
+}
+
+function renderMovePicker(legalMoves) {
+  if (!dom.movePicker) return;
+  const show =
+    app.state.phase === 'playing' &&
+    app.state.turnPhase === 'move' &&
+    isLocalUsersTurn() &&
+    !app.rollingAnim &&
+    !board.isAnimating() &&
+    legalMoves.length >= 1;
+  dom.movePicker.hidden = !show;
+  if (dom.turnPanel?.classList) {
+    dom.turnPanel.classList.toggle('is-choosing-move', show);
+  }
+  if (!show) {
+    if (dom.movePicker.dataset) dom.movePicker.dataset.key = '';
+    if (dom.movePicker.children?.length) dom.movePicker.textContent = '';
+    return;
+  }
+
+  const color = app.state.currentColor;
+  const key = `${app.state.seq}:${color}:${app.state.dice}:${legalMoves.map((m) => `${m.tokenIndex}-${m.fromPos}-${m.toPos}-${m.captures.length}-${m.finishes ? 1 : 0}`).join(',')}`;
+  if (dom.movePicker.dataset?.key === key) return;
+  if (dom.movePicker.dataset) dom.movePicker.dataset.key = key;
+  dom.movePicker.textContent = '';
+
+  for (const move of legalMoves) {
+    const tag = formatMoveTag(app.state, color, move);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `move-pick-btn move-pick-btn--${color} is-${tag.tone}`;
+    btn.dataset.tokenIndex = String(move.tokenIndex);
+    btn.setAttribute(
+      'aria-label',
+      `Move ${COLOR_META[color].name} piece ${move.tokenIndex + 1}: ${
+        tag.tone === 'capture'
+          ? 'capture opponent'
+          : tag.tone === 'home'
+            ? 'reach home'
+            : tag.tone === 'enter'
+              ? 'enter the track'
+              : tag.tone === 'safe'
+                ? 'land on safe square'
+                : `advance ${app.state.dice} squares`
+      }`
+    );
+
+    const num = document.createElement('span');
+    num.className = 'move-pick-num';
+    num.setAttribute('aria-hidden', 'true');
+    num.textContent = String(move.tokenIndex + 1);
+
+    const label = document.createElement('span');
+    label.className = 'move-pick-tag';
+    label.setAttribute('aria-hidden', 'true');
+    label.textContent = tag.text;
+
+    btn.appendChild(num);
+    btn.appendChild(label);
+    btn.addEventListener('mouseenter', () => board.previewMove?.(move.tokenIndex));
+    btn.addEventListener('focus', () => board.previewMove?.(move.tokenIndex));
+    btn.addEventListener('mouseleave', () => board.clearPreview?.());
+    btn.addEventListener('blur', () => board.clearPreview?.());
+    btn.addEventListener('click', () => {
+      board.clearPreview?.();
+      handleMoveRequest(move.tokenIndex);
+    });
+    dom.movePicker.appendChild(btn);
+  }
+}
+
 function renderAll() {
   const isConnecting = app.mode !== 'f4t';
   const isLobby = app.state.phase === 'lobby';
@@ -4270,6 +4451,7 @@ function renderAll() {
   board.render(app.state, legalMoves, isLocalUsersTurn(), {
     showFirstMoveCoach: !app.hasMovedOnce && !app.rollingAnim,
   });
+  renderMovePicker(legalMoves);
   restoreKeyboardFocus(legalMoves.length > 0);
 
   if (app.state.phase !== 'playing' || app.state.rules?.matchFormat !== 'rush') {
@@ -4344,6 +4526,7 @@ dom.btnCardPlayAgain?.addEventListener('click', () => {
   }
 });
 dom.btnRulesTurn.addEventListener('click', () => dom.rulesDialog.close());
+dom.btnSupportersTurn?.addEventListener('click', () => dom.supportersDialog?.close());
 dom.btnSettingsTurn.addEventListener('click', () => dom.settingsDialog.close());
 dom.btnRemoveNo.addEventListener('click', () => dom.removeDialog.close());
 dom.btnRemoveYes.addEventListener('click', () => {
@@ -4417,6 +4600,15 @@ dom.btnRules.addEventListener('click', () => {
 
 dom.btnRulesClose.addEventListener('click', () => {
   dom.rulesDialog.close();
+});
+
+dom.btnSupporters?.addEventListener('click', () => {
+  renderSupportersList();
+  dom.supportersDialog?.showModal();
+});
+
+dom.btnSupportersClose?.addEventListener('click', () => {
+  dom.supportersDialog?.close();
 });
 
 dom.btnSettings.addEventListener('click', () => {
@@ -5072,7 +5264,7 @@ dom.btnVictoryClose.addEventListener('click', () => {
 });
 
 // Close dialogs when clicking backdrop
-for (const dlg of [dom.rulesDialog, dom.settingsDialog, dom.victoryDialog, dom.confirmLobbyDialog, dom.removeDialog, dom.leaveDialog, dom.transferDialog]) {
+for (const dlg of [dom.rulesDialog, dom.supportersDialog, dom.settingsDialog, dom.victoryDialog, dom.confirmLobbyDialog, dom.removeDialog, dom.leaveDialog, dom.transferDialog]) {
   if (!dlg) continue;
   dlg.addEventListener('click', (event) => {
     if (event.target === dlg && event.detail !== 0) {
@@ -5085,7 +5277,7 @@ for (const dlg of [dom.rulesDialog, dom.settingsDialog, dom.victoryDialog, dom.c
 // Keyboard shortcuts (Space/R to roll, 1-4 to pick legal token)
 window.addEventListener('keydown', (event) => {
   if (app.displayMode === DISPLAY_MODE.MINIMIZED) return;
-  if (dom.rulesDialog.open || dom.settingsDialog.open || dom.victoryDialog.open || dom.confirmLobbyDialog.open || dom.removeDialog.open || dom.leaveDialog.open || dom.transferDialog?.open) return;
+  if (dom.rulesDialog.open || dom.supportersDialog?.open || dom.settingsDialog.open || dom.victoryDialog.open || dom.confirmLobbyDialog.open || dom.removeDialog.open || dom.leaveDialog.open || dom.transferDialog?.open) return;
   const tag = event.target ? event.target.tagName : '';
   if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
 
@@ -5130,5 +5322,6 @@ if (savedStats && typeof savedStats === 'object') {
   };
 }
 updateToolbarButtons();
+renderSupportersList();
 renderAll();
 bridge.start();

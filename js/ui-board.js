@@ -20,7 +20,7 @@ import {
   getRollStakes,
   isHomeUnlocked,
   isTokenShielded,
-} from './ludo-engine.js?v=20261222l';
+} from './ludo-engine.js?v=20261223b';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -376,6 +376,9 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
   }
 
   let currentScaleOffsets = new Map();
+  let lastRenderedColor = null;
+  let lastRenderedMoves = new Map();
+  let previewedTokenKey = null;
   let animating = false;
   let animToken = 0;
   let rotation = 0;
@@ -512,8 +515,11 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
   const triggerShake = (level = 1) => {
     if (isReducedMotion()) return;
     for (const n of tokenNodes.values()) {
-      n.classList.remove('is-legal', 'is-crowded-idle');
+      n.classList.remove('is-legal', 'is-crowded-idle', 'is-previewed');
     }
+    previewedTokenKey = null;
+    lastRenderedMoves = new Map();
+    lastRenderedColor = null;
     const frame = container.closest('.board-frame');
     if (!frame) return;
     if (shakeTimer !== null) {
@@ -677,17 +683,19 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
         let dy = 0;
         let scale = 0.96;
         if (n === 2) {
-          dx = idx === 0 ? -0.22 : 0.22;
-          dy = idx === 0 ? -0.14 : 0.16;
+          dx = legalInCell >= 2 ? (idx === 0 ? -0.28 : 0.28) : (idx === 0 ? -0.22 : 0.22);
+          dy = legalInCell >= 2 ? (idx === 0 ? -0.10 : 0.14) : (idx === 0 ? -0.14 : 0.16);
           scale = 0.64;
         } else if (n === 3) {
           const offsets = legalInCell >= 2
-            ? [[0, -0.22], [-0.27, 0.16], [0.27, 0.16]]
+            ? [[0, -0.26], [-0.30, 0.18], [0.30, 0.18]]
             : [[-0.26, -0.16], [0.26, -0.16], [0, 0.22]];
           [dx, dy] = offsets[idx];
           scale = 0.56;
         } else if (n === 4) {
-          const offsets = [[-0.24, -0.20], [0.24, -0.20], [-0.24, 0.24], [0.24, 0.24]];
+          const offsets = legalInCell >= 2
+            ? [[-0.28, -0.24], [0.28, -0.24], [-0.28, 0.26], [0.28, 0.26]]
+            : [[-0.24, -0.20], [0.24, -0.20], [-0.24, 0.24], [0.24, 0.24]];
           [dx, dy] = offsets[idx];
           scale = 0.5;
         } else if (n >= 5) {
@@ -776,8 +784,24 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
     }
   };
 
+  const setPreviewedPin = (key) => {
+    if (previewedTokenKey && previewedTokenKey !== key) {
+      const prev = tokenNodes.get(previewedTokenKey);
+      if (prev) prev.classList.remove('is-previewed');
+    }
+    previewedTokenKey = key || null;
+    if (previewedTokenKey) {
+      const next = tokenNodes.get(previewedTokenKey);
+      if (next) {
+        next.classList.add('is-previewed');
+        tokensLayer.appendChild(next);
+      }
+    }
+  };
+
   const showMovePreview = (color, move) => {
     previewLayer.innerHTML = '';
+    setPreviewedPin(`${color}-${move.tokenIndex}`);
     const pal = PIECE_PALETTE[color];
     const pts = [
       rot(...getTokenGridCoords(color, move.tokenIndex, move.fromPos)),
@@ -788,38 +812,49 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
       el('path', {
         d,
         fill: 'none',
-        stroke: move.captures.length > 0 ? '#DC2620' : pal.deep,
-        'stroke-width': 0.08,
-        'stroke-dasharray': '0.16 0.1',
+        stroke: move.captures.length > 0 ? '#DC2620' : move.finishes ? '#059669' : pal.deep,
+        'stroke-width': 0.09,
+        'stroke-dasharray': '0.18 0.1',
         'stroke-linecap': 'round',
         'stroke-linejoin': 'round',
-        opacity: 0.78,
+        opacity: 0.86,
       }, previewLayer);
     }
     const [tx, ty] = pts[pts.length - 1];
-    const accent = move.captures.length > 0 ? '#DC2620' : move.finishes ? '#008035' : pal.deep;
+    const accent = move.captures.length > 0 ? '#DC2620' : move.finishes ? '#059669' : pal.deep;
     el('circle', {
       cx: tx,
       cy: ty,
-      r: 0.42,
+      r: 0.44,
       fill: accent,
-      'fill-opacity': 0.18,
+      'fill-opacity': 0.22,
       stroke: accent,
-      'stroke-width': 0.075,
+      'stroke-width': 0.085,
     }, previewLayer);
   };
 
   const clearMovePreview = () => {
     previewLayer.innerHTML = '';
+    setPreviewedPin(null);
+  };
+
+  const previewMoveByIndex = (tokenIndex) => {
+    if (animating || !lastRenderedColor) return;
+    const move = lastRenderedMoves.get(tokenIndex);
+    if (move) showMovePreview(lastRenderedColor, move);
   };
 
   const renderLegalTargets = (state, legalMoves, canInteract, showFirstMoveCoach = false, visualOffsets = currentScaleOffsets) => {
     highlightLayer.innerHTML = '';
     previewLayer.innerHTML = '';
     overlay.innerHTML = '';
+    setPreviewedPin(null);
+    lastRenderedMoves = new Map();
+    lastRenderedColor = null;
     if (!canInteract || legalMoves.length === 0 || animating) return;
 
     const color = state.currentColor;
+    lastRenderedColor = color;
     const pal = PIECE_PALETTE[color];
     const showIndexBadges = legalMoves.length > 1;
     const coachSpots = [];
@@ -827,6 +862,7 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
     // Group legal moves sharing the exact same cell so stacked hit buttons fan out cleanly.
     const legalByCell = new Map();
     for (const move of legalMoves) {
+      lastRenderedMoves.set(move.tokenIndex, move);
       const pos = state.tokens[color][move.tokenIndex];
       const cellKey = pos < 0 ? `Y:${move.tokenIndex}` : `P:${pos}`;
       if (!legalByCell.has(cellKey)) legalByCell.set(cellKey, []);
@@ -847,10 +883,17 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
       const cellKey = pos < 0 ? `Y:${move.tokenIndex}` : `P:${pos}`;
       const sharedLegal = legalByCell.get(cellKey) || [move];
       const isCrowded = (off.cellCount || 1) >= 2;
+      const isCapture = move.captures.length > 0;
+      const isHome = Boolean(move.finishes);
+      const isEnter = Boolean(move.entersPlay);
+      const actionClass = isCapture ? ' is-capture' : isHome ? ' is-home' : isEnter ? ' is-enter' : '';
+      const haloFill = isCapture ? '#DC2620' : isHome ? '#059669' : isEnter ? '#F59E0B' : pal.fill;
+      const ringStroke = isCapture ? '#DC2620' : isHome ? '#047857' : isEnter ? '#92400E' : '#16202E';
+
       const hitX = x;
-      const hitY = y - (isCrowded ? 0.22 * off.scale : 0.2 * off.scale);
-      const ringY = y + 0.06 * off.scale;
-      const ringR = isCrowded ? 0.5 * off.scale + 0.075 : 0.48 * off.scale + 0.065;
+      const hitY = y - (isCrowded ? 0.10 * off.scale : 0.06 * off.scale);
+      const ringY = y + 0.04 * off.scale;
+      const ringR = isCrowded ? 0.52 * off.scale + 0.08 : 0.5 * off.scale + 0.08;
       if (showFirstMoveCoach) {
         coachSpots.push({ x, y: ringY - 0.12, r: isCrowded ? 0.56 : 0.72 });
       }
@@ -859,12 +902,12 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
         cx: x,
         cy: ringY,
         r: ringR,
-        fill: pal.fill,
-        'fill-opacity': isCrowded ? 0.3 : 0.16,
+        fill: haloFill,
+        'fill-opacity': isCapture ? 0.3 : isHome ? 0.28 : isCrowded ? 0.3 : 0.2,
         stroke: '#FFFFFF',
-        'stroke-width': isCrowded ? 0.13 : 0.115,
+        'stroke-width': isCrowded ? 0.13 : 0.12,
         'stroke-opacity': 0.98,
-        class: 'legal-halo',
+        class: `legal-halo${actionClass}`,
       }, highlightLayer);
 
       el('circle', {
@@ -872,10 +915,10 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
         cy: ringY,
         r: ringR,
         fill: 'none',
-        stroke: '#16202E',
-        'stroke-width': isCrowded ? 0.072 : 0.065,
-        'stroke-dasharray': isCrowded ? '0.14 0.08' : '0.18 0.09',
-        class: 'legal-ring',
+        stroke: ringStroke,
+        'stroke-width': isCapture || isHome ? 0.082 : isCrowded ? 0.072 : 0.068,
+        'stroke-dasharray': isCapture ? '0.2 0.08' : isCrowded ? '0.14 0.08' : '0.18 0.09',
+        class: `legal-ring${actionClass}`,
       }, highlightLayer);
 
       const tNode = tokenNodes.get(key);
@@ -883,7 +926,7 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
 
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = `token-hit-btn token-hit-btn--${color}${isCrowded || sharedLegal.length >= 2 ? ' is-stacked' : ''}`;
+      btn.className = `token-hit-btn token-hit-btn--${color}${isCrowded || sharedLegal.length >= 2 ? ' is-stacked' : ''}${actionClass}`;
       btn.style.left = `${(hitX / 15) * 100}%`;
       btn.style.top = `${(hitY / 15) * 100}%`;
       const actionDesc = move.entersPlay
@@ -895,10 +938,11 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
             : `advance ${state.dice} squares`;
       btn.setAttribute('aria-label', `${COLOR_META[color].name} token ${move.tokenIndex + 1}: ${actionDesc}`);
       btn.dataset.tokenIndex = String(move.tokenIndex);
-      btn.style.setProperty('--hit-accent', pal.deep);
+      btn.style.setProperty('--hit-accent', isCapture ? '#DC2620' : isHome ? '#059669' : pal.deep);
       if (showIndexBadges) {
         const badge = document.createElement('span');
-        badge.className = 'token-hit-num';
+        const isLeftStacked = sharedLegal.length >= 2 && off.dx < -0.05;
+        badge.className = `token-hit-num${actionClass}${isLeftStacked ? ' is-left' : ''}`;
         badge.setAttribute('aria-hidden', 'true');
         badge.textContent = String(move.tokenIndex + 1);
         btn.appendChild(badge);
@@ -952,8 +996,8 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
       hand.alt = '';
       hand.setAttribute('aria-hidden', 'true');
       hand.className = `move-hand-cue${onRightHalf ? ' is-right' : ''}`;
-      hand.style.left = `${(Math.min(13.8, Math.max(1.2, focus.x + (onRightHalf ? -1.05 : 1.05))) / 15) * 100}%`;
-      hand.style.top = `${(Math.min(13.8, Math.max(1.2, focus.y - 0.15)) / 15) * 100}%`;
+      hand.style.left = `${(Math.min(13.8, Math.max(1.2, focus.x + (onRightHalf ? -1.5 : 1.5))) / 15) * 100}%`;
+      hand.style.top = `${(Math.min(13.8, Math.max(1.2, focus.y - 0.28)) / 15) * 100}%`;
       overlay.appendChild(hand);
 
       const label = document.createElement('div');
@@ -1322,8 +1366,10 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
       node.style.opacity = !item.seatActive
         ? '0.68'
         : item.isCrowdedIdle
-          ? '0.58'
-          : '1';
+          ? '0.52'
+          : showLegalEmphasis && !item.isLegal
+            ? '0.78'
+            : '1';
       if (!animating) {
         setTransform(node, item.x, item.y, item.scale, item.scale);
         tokensLayer.appendChild(node);
@@ -1364,7 +1410,7 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
   const squashBounce = (node, x, y, baseScale, token) =>
     new Promise((resolve) => {
       const start = performance.now();
-      const dur = 110;
+      const dur = 85;
       const tick = (now, stalled) => {
         if (token !== animToken) {
           resolve();
@@ -1411,8 +1457,11 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
       confettiTimer = null;
     }
     for (const n of tokenNodes.values()) {
-      n.classList.remove('is-legal', 'is-crowded-idle');
+      n.classList.remove('is-legal', 'is-crowded-idle', 'is-previewed');
     }
+    previewedTokenKey = null;
+    lastRenderedMoves = new Map();
+    lastRenderedColor = null;
     const frame = container.closest('.board-frame');
     if (frame) frame.classList.remove('is-shaking');
     overlay.innerHTML = '';
@@ -1482,8 +1531,9 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
     const myToken = ++animToken;
     animating = true;
     for (const n of tokenNodes.values()) {
-      n.classList.remove('is-legal', 'is-crowded-idle');
+      n.classList.remove('is-legal', 'is-crowded-idle', 'is-previewed');
     }
+    previewedTokenKey = null;
     try {
       overlay.innerHTML = '';
       highlightLayer.innerHTML = '';
@@ -1504,7 +1554,7 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
 
       if (isEntering) {
         const [tx, ty] = path[0];
-        await animateArc(node, curX, curY, tx, ty, 0.85, 0.96, 340, myToken);
+        await animateArc(node, curX, curY, tx, ty, 0.78, 0.96, 200, myToken);
         if (myToken !== animToken) return false;
         onStepSound?.(0);
         spawnRipple(tx, ty, pal.fill, 0.78);
@@ -1518,8 +1568,8 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
           const isCrescendo = isHighPayoff && i >= Math.max(0, path.length - 2);
           const targetScale = toPos === FINISH_POS && isLast ? 0.64 : 0.96;
           const isFinalBlow = isLast && (captureLevel === 3 || opts.winsMatch);
-          const hopLift = isCrescendo ? 0.62 + Math.max(0, captureLevel - 1) * 0.1 : 0.38;
-          const hopDur = isFinalBlow ? 330 : isCrescendo ? 210 : 150;
+          const hopLift = isCrescendo ? 0.56 + Math.max(0, captureLevel - 1) * 0.08 : 0.34;
+          const hopDur = isFinalBlow ? 190 : isCrescendo ? 125 : 85;
           await animateArc(node, curX, curY, tx, ty, hopLift, targetScale, hopDur, myToken);
           if (myToken !== animToken) return false;
           onStepSound?.(i);
@@ -1539,7 +1589,7 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
         opts.onCapture?.();
         spawnBurst(endX, endY, 'capture', pal.fill, captureLevel);
         triggerShake(captureLevel);
-        await new Promise((r) => window.setTimeout(r, [95, 160, 240][captureLevel - 1]));
+        await new Promise((r) => window.setTimeout(r, [60, 95, 135][captureLevel - 1]));
         if (myToken !== animToken) return false;
 
         const capturedFrom = Array.isArray(opts.capturedFrom) ? opts.capturedFrom : [];
@@ -1565,16 +1615,16 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
             for (let p = victimStartPos; p >= 0; p -= 1) {
               waypoints.push(rot(...getTokenGridCoords(hit.color, hit.tokenIndex, p)));
             }
-            const trackDur = Math.max(450, Math.min(1350, Math.round(victimStartPos * 32)));
+            const trackDur = Math.max(220, Math.min(500, Math.round(victimStartPos * 16)));
             const [sx, sy] = waypoints[waypoints.length - 1];
             const run = waypoints.length >= 2
               ? animateReturnPath(vNode, waypoints, trackDur, myToken)
               : Promise.resolve();
             return run
-              .then(() => (myToken === animToken ? animateArc(vNode, sx, sy, hx, hy + 0.16, 0.5, 0.84, 240, myToken) : null))
+              .then(() => (myToken === animToken ? animateArc(vNode, sx, sy, hx, hy + 0.16, 0.5, 0.84, 155, myToken) : null))
               .then(() => (myToken === animToken ? squashBounce(vNode, hx, hy + 0.16, 0.84, myToken) : null));
           }
-          return animateArc(vNode, endX, endY, hx, hy + 0.16, 1.15, 0.84, 260, myToken).then(() =>
+          return animateArc(vNode, endX, endY, hx, hy + 0.16, 1.0, 0.84, 185, myToken).then(() =>
             squashBounce(vNode, hx, hy + 0.16, 0.84, myToken)
           );
         });
@@ -1604,6 +1654,8 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
     clearCallout,
     showReaction,
     fireVictoryConfetti,
+    previewMove: previewMoveByIndex,
+    clearPreview: clearMovePreview,
     isAnimating: () => animating,
   };
 }
