@@ -226,6 +226,7 @@ function testFocusChargeChoiceRoll() {
   assert.equal(r1.state.charge.ruby, 3);
   assert.equal(r1.event.chargeReady, true);
   state = applyRoll(r1.state, 3).state; // saffron
+  state.tokens.ruby[0] = 5; // A piece in play, so the Focus Roll is spent rather than kept
 
   const cr = applyChoiceRoll(state);
   assert.equal(cr.error, null);
@@ -275,7 +276,7 @@ function testOpenAndSprintFormats() {
   let sprintState = createLobbyState('p1');
   sprintState.rules.matchFormat = 'sprint';
   sprintState = startGame(sprintState).state;
-  assert.equal(sprintState.tokens.ruby[2], FINISH_POS);
+  assert.equal(sprintState.tokens.ruby[2], -1, 'Two players get a third piece each');
   assert.equal(sprintState.tokens.ruby[3], FINISH_POS);
   sprintState.tokens.ruby = [FINISH_POS, 54, FINISH_POS, FINISH_POS];
   const r = applyRoll(sprintState, 2);
@@ -716,6 +717,7 @@ function testRegressionFixes() {
     let s = createLobbyState('p1');
     s.rules.matchFormat = 'sprint';
     s = startGame(s).state;
+    s.sprintPieces = 2;
     s.tokens.ruby = [FINISH_POS, FINISH_POS, -1, -1];
     assert.equal(isPlayerFinished(s, 'ruby'), true, 'isPlayerFinished must honor sprint 2-token limit');
 

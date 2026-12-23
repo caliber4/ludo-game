@@ -66,27 +66,32 @@ rushDoublePoints: boolean
 - **Absent players**: `skipTurn(state)` passes the turn without rolling and increments `skipCount`. `removePlayer(state, color)` empties the seat and ends the match when one unfinished player remains; in 2v2 the other team wins at once.
 - **Dice Modes (`drawDieValue`)**:
   - `lively` (default, `drawLively`): draws from the player's own bag, so every player is dealt the same mix. The first two sets of six are even; after that every `BIG_SET_EVERY`-th set swaps a 1 or a 2 for an extra 5 or 6 (`nextSet`), which makes about 41% of rolls a 5 or 6. Counts stay within 4 of that mix. Only the order leans. `readMatch` reads the match from public facts plus `director.heat`, and the `LIVELY` weights apply in lanes:
-    - Thrill (catch or get within 6 of the leader, revenge, escape danger, second 6), multiplied by `push = target - heat`. The target rises with match progress; heat rises with captures, homes and lead changes and fades every roll, so quiet play is pushed up and several shocks bring plain dice back.
+    - Thrill (catch the leader, revenge, escape danger, second 6), multiplied by `push = target - heat`. The target rises with match progress; heat rises with captures, homes and lead changes and fades every roll, so quiet play is pushed up and several shocks bring plain dice back.
     - Opening: a 6 is likelier for a player with one or two pieces out, fading over `OPENING_TURNS`. Players with one piece out or none keep a smaller lean all match (`backIn`).
-    - Capture pressure: every capturing number gets `LIVELY.capture * match.pressure * huntShare`. Pressure grows with rolls since the last capture (from `story.lastHitAt`) and drops to 0 after one. There is no quota or cap on captures. `huntShare` and `HUNT` soften it for advanced pieces, a player's only piece, late play and when the leader is hunting.
-    - Long catches and threats: about half the time, a capture from `LONG_STRIKE` or more squares away gets `longStrike` extra pressure. Chasers also sometimes lean toward stopping within 6 of any rival (`stalkAnyone`, scaled by `push`). Steps per roll never change.
-    - Parked pieces: `noteRisks` adds 1 to `story.risks[color][tokenIndex]` when the owner leaves an endangered piece although that roll could have taken it out of reach. Capturing, going home or saving another piece is never a mistake; moving or losing the piece clears it. Each mistake adds `LIVELY.parked` to a roll that catches it, up to `RISK_MAX`.
+    - Captures: an ordinary capture gets no lean at all, however long nobody has been caught. Only catching the leader and revenge get a small one, through Thrill. Earlier versions leaned towards captures, long catches, threats and exposed pieces; that gave 75-90% more captures than plain dice and felt like being targeted. Now it is about 25-40% more, partly from Focus Roll.
+    - Parked pieces: `noteRisks` counts how often an owner left an endangered piece although the roll could have saved it (`story.risks`). It only affects the capture message and `captureLevel`, never the dice.
     - Finish: whoever is ahead gets no `reachHome` bonus once the match is late, so endings stay open.
     - Progress (leave a full yard, reach home; for players behind also star, home lane, 5 or 6): not scaled.
     - Rescue (a 6 for a yard piece, the first piece home) once a rival has at most `RESCUE_SHARE` of the race left: never turned down.
     - Spare: late captures of a player already far behind are rarer, never impossible.
-    - Limits: weights stay between `LIVELY.min` and `LIVELY.max`; a third 6 is never boosted; the leader gets no chase, revenge or rescue bonus and half the capture pressure, but is never made worse off; partners are never hunted. Near misses are never made more likely, on purpose. Players are told how the dice lean in the Rules dialog; keep that text true if this changes.
+    - Limits: weights stay between `LIVELY.min` and `LIVELY.max`; a third 6 is never boosted; the leader gets no chase, revenge or rescue bonus, but is never made worse off; partners are never hunted. Near misses are never made more likely, on purpose. Players are told how the dice lean in the Rules dialog; keep that text true if this changes.
   - `bag`: 12-tile per-color shuffled bag (`[1..6, 1..6]`), refills `[1..6]` + reshuffles when `length <= 3`.
   - `fair`: uniform `1..6`.
   - `director`: Story-Arc Party Director atop Smooth Bag. On `startGame`, picks `openingProfile`: `fast_break` (42%), `wild_clash` (33%), or `sleeper` (25%). Enforces hard escape valve `drought >= 8` -> `6`, `escape_spark` at `drought >= 4`, tension build (`>=68` or `turnsSinceEvent >= 8`), fake-out `quiet` (35%), `comeback_spark` (trailing >=24, max 2/player), `hunter_window`, `high_voltage`, then cooldown.
 - **Triple-6 & Greed Penalty**: If `tripleSixForfeit && sixCount >= 3`, forfeits turn; if `greedPenaltyEnabled`, furthest track token (`0..50`) slips back `min(pos, 6)` steps (`greedSlip`).
 - **Capture-to-Home (`isHomeUnlocked`, `getLegalMoves`)**: If `captureToHome`, `capturesCount[color] === 0` blocks entering `51` (`HOME_COL_START`) and wraps `target > 51` via `target -= 52`.
 - **Pair Shield (`blockadeEnabled`)**: 2+ matching non-teammate tokens on a non-safe track square block opponents from landing/capturing there.
-- **Focus Roll (`chargeEnabled`, on by default)**: everyone starts at `START_CHARGE` (2 of 3). `no_moves` or `nearMiss` (by 1 on match point or capture) grants `+1`; getting captured grants `CAPTURED_CHARGE` (2). The two numbers always differ, the one not taken goes back into the player's bag (so the mix of numbers never changes, only the order), and the meter is kept when neither number can move. Events after a pick carry `fromChoice`. Keep the Focus Roll text in the Rules dialog true if this changes. Spend 3 via `applyChoiceRoll` -> `choose_die` -> `selectChoiceDie(state, 0|1)`.
+- **Focus Roll (`chargeEnabled`, on by default)**: everyone starts at `START_CHARGE` (2 of 3). `no_moves` or `nearMiss` (by 1 on match point or capture) grants `+1`; making a capture grants `+1`; getting captured grants `CAPTURED_CHARGE` (2). The two numbers always differ, the one not taken goes back into the player's bag (so the mix of numbers never changes, only the order), and the meter is kept when neither number can move. Events after a pick carry `fromChoice`. Keep the Focus Roll text in the Rules dialog true if this changes. Spend 3 via `applyChoiceRoll` -> `choose_die` -> `selectChoiceDie(state, 0|1)`.
 - **Mystery Tiles**: 2 rotating non-safe track squares (`ttl` 14..22 rolls; `fast_break`/`wild_clash` seed 1 tile `2..7` steps ahead of a start). Effects: `turbo` (+3 steps + captures), `slip` (-2 steps), `jailbreak` (free yard exit), `bonus_roll`, `shield` (1 round immunity in `tempShields`), `swap` (trade places with furthest exposed opponent).
 - **Leader Bounty (`computeBountyTarget`)**: Active when leader leads by `>=28` progress or has `>=2` finished while another has `0`; targets leader's furthest unshielded exposed track token. Capturer earns `+30*mult` Rush pts + free jailbreak (or `+2` charge if no yard piece).
 - **5m Rush (`finishRushMatch`)**: `open` start (`[0,-1,-1,-1]`, starts with `1` pt). Scoring (`scoreMult = rushDoublePoints ? 2 : 1`): `+steps`, `+15` capture, `+30` bounty, `+25` token home, `+50` all finished. Ties break on team score (if 2v2) -> score -> progress -> captures.
 - **Win conditions**: `firstWinnerEnds` (1st finisher), `teamMode` (both partners finished or `quickWon`), or `<= 1` unfinished player.
+
+### Fair play rules
+
+- **Two-player Sprint** gives 3 pieces each (`state.sprintPieces`, fixed at `startGame`); with 2 pieces, 42% of simulated matches had no capture. Always read the count through `getFormatTokenCount`.
+- **`state.roundStart`** is true until the first roll of a round. The app ends a 5-minute game only then, so everyone has had the same number of turns.
+- **`finishAfterWinner(state)`** ends a match that has a winner; open places go by progress. Not for 2v2 or Rush.
 
 ### Match situations and messages
 
@@ -94,6 +99,7 @@ rushDoublePoints: boolean
 - The table describes the match only. Dice odds never read it, so adding a situation cannot change fairness.
 - `event.moment` is at most one id from `MOMENT_TEXT`, chosen by `pickMoment` in priority order with a cooldown. The text is also added to `event.message`, so screen readers hear it. Revenge and capture streaks keep their own callouts.
 - `event.captureLevel` (`gradeCapture`): 0 none, 1 normal, 2 big (revenge, second in a row, leader caught, `event.longCatch` or `event.overstayed`), 3 huge (third in a row, or caught within 6 of the home lane). The board, sound and callout all read it.
+- Messages describe what just happened. Never add one that hints at what the next roll could do (such as a player being one roll from winning).
 - `describeMoment(event)` gives the text for a moment. For `hunter_behind` it names the hunter and `event.hunted`.
 - `event.ending` is set on `match_finished` to an `ENDING_TEXT` id or null and shown under the result heading.
 

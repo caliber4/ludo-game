@@ -300,7 +300,9 @@ select,
   display: flex;
   align-items: center;
   gap: 8px;
+  flex: 1 1 auto;
   min-width: 0;
+  overflow: hidden;
 }
 
 .brand-icon {
@@ -312,10 +314,13 @@ select,
 
 .brand-text {
   display: flex;
-  align-items: baseline;
-  gap: 8px;
-  flex-wrap: wrap;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 1px;
+  flex: 1 1 auto;
   min-width: 0;
+  max-width: 100%;
 }
 
 .app-title {
@@ -333,6 +338,17 @@ select,
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.brand-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  flex-wrap: nowrap;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .mode-badge {
@@ -351,10 +367,29 @@ select,
 
 .conn-status {
   margin: 0;
-  font-size: 0.75rem;
+  font-size: 0.72rem;
   line-height: 1.2;
   color: var(--ink-secondary);
   white-space: nowrap;
+}
+
+.brand-credit {
+  margin: 0;
+  font-size: 0.6875rem;
+  font-weight: 500;
+  line-height: 1.2;
+  letter-spacing: 0.01em;
+  color: var(--ink-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.brand-credit::before {
+  content: '·';
+  margin-right: 6px;
+  color: var(--border-strong);
+  font-weight: 700;
 }
 
 .header-actions {
@@ -362,6 +397,7 @@ select,
   align-items: center;
   gap: 5px;
   flex-wrap: wrap;
+  flex-shrink: 0;
 }
 
 .tool-btn {
@@ -1731,12 +1767,15 @@ body[data-phase='lobby'] .table-rail {
 }
 
 #lobby-note,
-#format-note {
+#format-note[hidden] {
   display: none;
 }
 
-#format-presets-group #format-note {
+#format-presets-group .panel-note {
   grid-column: 1 / -1;
+  margin: 0;
+  font-size: 0.75rem;
+  line-height: 1.35;
 }
 
 @media (max-width: 390px) {
@@ -3345,13 +3384,36 @@ body.is-minimized .app-shell {
     margin: 0;
   }
 
+  .brand-group {
+    gap: 6px;
+  }
+
+  .brand-icon {
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
+  }
+
+  .brand-title-row {
+    gap: 4px;
+    flex-wrap: nowrap;
+  }
+
   .app-title {
+    font-size: 0.94rem;
+    line-height: 1.08;
     white-space: nowrap;
+  }
+
+  .mode-badge {
+    font-size: 0.625rem;
+    padding: 0 5px;
+    line-height: 1.35;
   }
 
   .header-actions {
     flex-wrap: nowrap;
-    gap: 4px;
+    gap: 3px;
   }
 
   .tool-label,
@@ -3359,7 +3421,18 @@ body.is-minimized .app-shell {
     display: none;
   }
 
+  .brand-credit {
+    font-size: 0.625rem;
+    line-height: 1.15;
+  }
+
+  .brand-credit::before {
+    content: none;
+    margin-right: 0;
+  }
+
   .app-header {
+    gap: 4px;
     flex-wrap: nowrap;
     padding-bottom: 0;
     border-bottom: 0;
@@ -3433,7 +3506,7 @@ body.is-minimized .app-shell {
   }
 }
 
-/* Four narrow player cards: keep the word for screen readers only */
+/* Four narrow player cards: keep the word for screen readers only; keep mobile header uncluttered */
 @media (max-width: 479px) {
   .player-progress-word {
     position: absolute;
@@ -3442,16 +3515,24 @@ body.is-minimized .app-shell {
     overflow: hidden;
     clip-path: inset(50%);
   }
+
+  .app-header .mode-badge {
+    display: none;
+  }
 }
 
 @media (max-width: 359px) {
   .brand-icon {
-    width: 24px;
-    height: 24px;
+    width: 22px;
+    height: 22px;
   }
 
   .app-title {
-    font-size: 0.92rem;
+    font-size: 0.88rem;
+  }
+
+  .brand-credit {
+    font-size: 0.5625rem;
   }
 
   .app-header .tool-btn {

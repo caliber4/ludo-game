@@ -14,11 +14,13 @@ import {
   TOKENS_PER_PLAYER,
   TEAM_PARTNER,
   RUSH_DURATION_SEC,
+  cloneState,
   createLobbyState,
   createFreshTokens,
   startGame,
   resetToLobby,
   finishRushMatch,
+  finishAfterWinner,
   getLegalMoves,
   getMoveLegs,
   getFormatTokenCount,
@@ -36,11 +38,11 @@ import {
   shouldBotUseCharge,
   MAX_CHARGE,
   activeSeatColors,
-} from './ludo-engine.js?v=20261223e';
-import { createBoardRenderer } from './ui-board.js?v=20261223e';
-import { createFree4TalkBridge, ROLE, DISPLAY_MODE } from './free4talk.js?v=20261223e';
-import { createSoundEngine } from './sound.js?v=20261223e';
-import { createDiceRenderer } from './dice-canvas.js?v=20261223e';
+} from './ludo-engine.js?v=20261224a';
+import { createBoardRenderer } from './ui-board.js?v=20261224a';
+import { createFree4TalkBridge, ROLE, DISPLAY_MODE } from './free4talk.js?v=20261224a';
+import { createSoundEngine } from './sound.js?v=20261224a';
+import { createDiceRenderer } from './dice-canvas.js?v=20261224a';
 
 const STORAGE_THEME = 'royal_ludo_theme';
 const STORAGE_MUTED = 'royal_ludo_muted';
@@ -55,6 +57,15 @@ const HOST_SNAPSHOT_TTL_MS = 20 * 60 * 1000;
 
 // A disconnected player has this long to come back before their turns are skipped.
 const RECONNECT_GRACE_MS = 20_000;
+/** The "Relaxed" setting. Long enough not to rush anyone, but one idle player can never freeze a match. */
+const RELAXED_TURN_SEC = 120;
+/** 5-minute games: the match clock waits once a decision takes longer than this, so stalling gains nothing. */
+const RUSH_FREE_DECISION_MS = 4_000;
+/** How long the host may be gone before a player takes over, and the wait before the next one tries. */
+const HOST_TAKEOVER_MS = 20_000;
+const HOST_TAKEOVER_STEP_MS = 10_000;
+/** How long guests hold out for the newer match after the host returns, before trusting the host's copy. */
+const HANDBACK_WAIT_MS = 5_000;
 // Minimum time to act for a player who reconnects during their own turn.
 const REJOIN_MIN_MS = 8_000;
 const SKIP_DELAY_MS = 900;
@@ -374,7 +385,18 @@ const app = {
   restoredSnapshotChecked: false,
   browserOffline: false,
   displayMode: DISPLAY_MODE.NORMAL,
-  ownerMissing: false,
+  ownerMissing: false, // Nobody is running the match: the host is gone and no player has taken over
+  hostGoneAt: 0,
+  hostBackAt: 0,
+  actingHostId: null, // The player running the match while the host is away
+  takeoverTimer: null,
+  lastHosted: null, // Host only: { matchId, hostEpoch } of the match this device started
+  offlineSince: 0,
+  aloneSince: 0,
+  contactGap: null, // Host only: set after this device really lost touch with the room { until, state }
+  pausedRushMs: 0,
+  rushTickAt: 0,
+  removedIds: new Set(),
   state: createCleanUiLobbyState(),
   moveHistory: [],
   botTimer: null,
@@ -599,7 +621,7 @@ function renderSettingsDialog() {
     const r = app.state.rules;
     const parts = [
       FORMAT_NOTES[r.matchFormat] || FORMAT_NOTES.sprint,
-      r.turnTimerSec > 0 ? `${r.turnTimerSec} seconds per turn.` : 'No turn timer.',
+      r.turnTimerSec > 0 ? `${r.turnTimerSec} seconds per turn.` : 'Relaxed: up to 2 minutes per turn.',
     ];
     if (r.captureToHome) parts.push('Capture a piece before going home.');
     if (r.teamMode) parts.push('Teams: Red and Yellow against Green and Blue.');
@@ -629,7 +651,7 @@ function pushLog(message) {
 }
 
 function saveHostMatchSnapshot(state = app.state) {
-  if (!isAuthority() || app.mode !== 'f4t') return;
+  if (app.me.role !== ROLE.OWNER || app.mode !== 'f4t') return;
   if (state.phase !== 'playing') {
     clearHostMatchSnapshot();
     return;
@@ -659,6 +681,10 @@ function tryRestoreHostMatchSnapshot(hostId) {
   const snap = readJsonStorage(STORAGE_HOST_SNAPSHOT, null);
   if (!snap || typeof snap !== 'object') return false;
   if (String(snap.hostId || '') !== String(hostId)) return false;
+  if (snap.state?.matchId) {
+    app.lastHosted = { matchId: snap.state.matchId, hostEpoch: snap.state.hostEpoch || 0 };
+    noteContactGap(Number(snap.savedAt) || 0, snap.state);
+  }
   if (typeof snap.savedAt !== 'number' || Date.now() - snap.savedAt > HOST_SNAPSHOT_TTL_MS) {
     clearHostMatchSnapshot();
     return false;
@@ -682,7 +708,7 @@ function tryRestoreHostMatchSnapshot(hostId) {
   // while the host was gone, so their turn starts with full time again.
   const current = app.state.seats[app.state.currentColor];
   app.turnClock = current?.ownerId === String(hostId) && snap.turnClock ? snap.turnClock : null;
-  if (snap.state.rules?.matchFormat === 'rush' && app.rushEndsAt > Date.now()) {
+  if (snap.state.rules?.matchFormat === 'rush' && app.rushEndsAt) {
     startRushTimer(app.rushEndsAt);
   }
   showNotice('Resumed your match.', {
@@ -901,6 +927,15 @@ function startGuestRollRecovery() {
   }, 3500);
 }
 
+function turnLimitMs() {
+  return (Number(app.state.rules.turnTimerSec) || RELAXED_TURN_SEC) * 1000;
+}
+
+/** Missed enough turns that the host may remove them. A relaxed turn is long, so one is enough. */
+function isIdlePlayer(color) {
+  return (app.consecutiveTimeouts[color] || 0) >= (Number(app.state.rules.turnTimerSec) > 0 ? 2 : 1);
+}
+
 function turnKey(state) {
   return [state.rollCount, state.skipCount || 0, state.turnPhase, state.currentColor, state.lastMove?.seq ?? 0].join(':');
 }
@@ -932,7 +967,7 @@ function startTurnTimer(syncedDeadlineMs = 0) {
   const color = app.state.currentColor;
   const seat = app.state.seats[color];
   if (!seat || seat.type !== 'human') return;
-  const limitMs = (Number(app.state.rules.turnTimerSec) || 0) * 1000;
+  const limitMs = turnLimitMs();
 
   const deadline = isAuthority() ? resolveTurnDeadline(color, limitMs) : syncedDeadlineMs;
   if (!deadline) return;
@@ -944,8 +979,9 @@ function startTurnTimer(syncedDeadlineMs = 0) {
   updateTurnTimerBar();
 }
 
+/** True on the one device that runs the match: the host, or the player covering for an absent host. */
 function isAuthority() {
-  return app.mode === 'f4t' && app.me.role === ROLE.OWNER;
+  return app.mode === 'f4t' && (app.me.role === ROLE.OWNER || (Boolean(app.actingHostId) && app.actingHostId === app.me.id));
 }
 
 function getOtherParticipants() {
@@ -954,7 +990,165 @@ function getOtherParticipants() {
 
 function findOwnerId() {
   const owner = app.participants.find((p) => p.role === ROLE.OWNER);
-  return owner ? owner.id : null;
+  return owner ? owner.id : app.actingHostId;
+}
+
+/** Seated players still here, in turn order. The first one covers for an absent host. */
+function getHostCandidates(state = app.state) {
+  const presentIds = getPresentParticipantIds();
+  return COLORS.map((c) => state.seats?.[c])
+    .filter((seat) => seat?.type === 'human' && presentIds.has(seat.ownerId))
+    .map((seat) => seat.ownerId);
+}
+
+/** Guests: notices the host leaving or returning, and who runs the match in between. */
+function trackHostPresence() {
+  const hasOwner = app.participants.some((p) => p.role === ROLE.OWNER);
+  if (hasOwner) {
+    if (app.takeoverTimer !== null) window.clearTimeout(app.takeoverTimer);
+    app.takeoverTimer = null;
+    if (app.hostGoneAt) app.hostBackAt = Date.now();
+    app.hostGoneAt = 0;
+    const wasActing = app.actingHostId === app.me.id;
+    app.actingHostId = null;
+    if (wasActing) handMatchBack();
+    return;
+  }
+  if (!app.hostGoneAt) app.hostGoneAt = Date.now();
+  if (app.actingHostId && !getPresentParticipantIds().has(app.actingHostId)) {
+    app.actingHostId = null;
+    app.hostGoneAt = Date.now();
+  }
+  if (!app.actingHostId) scheduleTakeover();
+}
+
+function scheduleTakeover() {
+  if (app.takeoverTimer !== null || app.state.phase !== 'playing') return;
+  const place = getHostCandidates().indexOf(app.me.id);
+  if (place === -1) return;
+  const dueAt = app.hostGoneAt + HOST_TAKEOVER_MS + place * HOST_TAKEOVER_STEP_MS;
+  app.takeoverTimer = window.setTimeout(() => {
+    app.takeoverTimer = null;
+    if (app.ownerMissing && app.state.phase === 'playing') becomeActingHost();
+  }, Math.max(0, dueAt - Date.now()));
+}
+
+function becomeActingHost() {
+  cancelAnimations();
+  app.actingHostId = app.me.id;
+  app.ownerMissing = false;
+  app.hostSessionId = `${app.hostSessionId}+`;
+  app.state.hostEpoch = (app.state.hostEpoch || 0) + 1;
+  app.state.seq += 1;
+  app.botsEnabled = Boolean(app.state.rules.allowBots);
+  app.consecutiveTimeouts = {};
+  app.awayUntil = {};
+  app.turnClock = null;
+  if (app.state.rules.matchFormat === 'rush') startRushTimer(Date.now() + Math.max(1, app.pausedRushMs));
+  pushLog(`${getSeatName(COLORS.find((c) => app.state.seats[c].ownerId === app.me.id))} is running the match while the host is away.`);
+  showNotice('The host is away, so your device is running the match. Keep Ludo Pro open.', { tone: 'info' });
+  updateConnectionLabel();
+  syncF4tPresenceAndSeats(); // Marks the host's own seat away, like anyone else who leaves
+  broadcastState({ forceSync: true });
+  renderAll();
+  scheduleAutomation();
+}
+
+/** The covering player returns the match. Repeated, because the host may still be loading. */
+function handMatchBack() {
+  const owner = app.participants.find((p) => p.role === ROLE.OWNER);
+  const { state } = app;
+  const message = {
+    type: 'HOST_HANDBACK',
+    state: { ...sanitizeStateForGuest(state) },
+    history: app.moveHistory.slice(0, 30),
+    rushLeftMs: state.rules?.matchFormat === 'rush' ? remainingMs(app.rushEndsAt) : 0,
+  };
+  cancelAnimations();
+  clearTimers();
+  stopRushTimer();
+  app.deferredOwnerActions = [];
+  app.syncedFromOwner = true;
+  app.lastQueuedSyncSeq = -1;
+  showNotice('');
+  updateConnectionLabel();
+  for (const delay of [0, 1000, 2500]) {
+    window.setTimeout(() => {
+      if (!isAuthority() && app.state.hostEpoch === state.hostEpoch) bridge.sendTcp(owner.id, message);
+    }, delay);
+  }
+}
+
+/** Host: a real absence, not a claim by a player, is what allows a newer match to be accepted. */
+function noteContactGap(from, state = app.state) {
+  if (Date.now() - from < HOST_TAKEOVER_MS - 5_000) return;
+  app.contactGap = { until: Date.now() + 30_000, state: cloneState(state) };
+}
+
+/**
+ * Checks a returned match against `ours`, the host's own last copy. Who may return it
+ * is decided by our seats, never by the seats in the message.
+ */
+function isTrustedHandback(from, incoming, ours) {
+  if (!incoming || typeof incoming !== 'object' || incoming.matchId !== ours?.matchId) return false;
+  const ownsSeat = (id) => COLORS.some((c) => ours.seats?.[c]?.type === 'human' && ours.seats[c].ownerId === id);
+  if (!ownsSeat(from)) return false;
+  const areColors = (list) => Array.isArray(list) && new Set(list).size === list.length && list.every((c) => COLORS.includes(c));
+  return Number.isSafeInteger(incoming.hostEpoch) && Number.isSafeInteger(incoming.seq) &&
+    ['lobby', 'playing', 'finished'].includes(incoming.phase) &&
+    ['roll', 'choose_die', 'move'].includes(incoming.turnPhase) &&
+    COLORS.includes(incoming.currentColor) &&
+    (!incoming.dice || [1, 2, 3, 4, 5, 6].includes(incoming.dice)) &&
+    areColors(incoming.rankings) &&
+    areColors(incoming.turnOrder) && incoming.turnOrder.every((c) => ours.turnOrder?.includes(c)) &&
+    COLORS.every((c) => {
+      const seat = incoming.seats?.[c];
+      const tokens = incoming.tokens?.[c];
+      if (!Array.isArray(tokens) || tokens.length !== 4) return false;
+      if (!tokens.every((t) => Number.isInteger(t) && t >= -1 && t <= FINISH_POS)) return false;
+      if (seat?.type === 'human') return ownsSeat(seat.ownerId) || app.participants.some((p) => p.id === seat.ownerId);
+      return seat?.type === 'bot' || seat?.type === 'empty';
+    });
+}
+
+function acceptHandback(from, msg) {
+  const incoming = msg.state;
+  if (!app.contactGap || Date.now() > app.contactGap.until) return;
+  const ours = app.contactGap.state;
+  if (!isTrustedHandback(from, incoming, ours)) return;
+  const mine = app.lastHosted;
+  if (!mine || incoming.matchId !== mine.matchId || !(incoming.hostEpoch > (mine.hostEpoch || 0))) return;
+  app.contactGap = null;
+  cancelAnimations();
+  clearTimers();
+  stopRushTimer();
+  app.state = incoming;
+  app.state.rules = ours.rules; // The host's settings, whatever the message says
+  app.state.sprintPieces = ours.sprintPieces;
+  app.moveHistory = Array.isArray(msg.history) ? msg.history.slice(0, 30) : [];
+  app.botsEnabled = Boolean(incoming.rules?.allowBots);
+  app.hostSessionId = `${app.hostSessionId}+`;
+  app.consecutiveTimeouts = {};
+  app.awayUntil = {};
+  app.turnClock = null;
+  app.displayDice = incoming.dice || 0;
+  app.state.seq += 1;
+  for (const color of COLORS) {
+    const seat = incoming.seats[color];
+    if (seat.ownerId === app.me.id) delete seat.away;
+    if (seat.away) app.awayUntil[color] = Date.now();
+    if (seat.type === 'bot' && seat.replacedOwnerId === app.me.id) reclaimSeatFromBot(color, app.me.id);
+  }
+  if (incoming.phase === 'playing' && incoming.rules?.matchFormat === 'rush') {
+    startRushTimer(Date.now() + Math.max(1, Number(msg.rushLeftMs) || 0));
+  }
+  app.lastHosted = { matchId: incoming.matchId, hostEpoch: incoming.hostEpoch };
+  showNotice('Welcome back. The match carried on while you were away.', { tone: 'info' });
+  pushLog('The host is back.');
+  syncF4tPresenceAndSeats();
+  broadcastState({ forceSync: true });
+  renderAll();
+  scheduleAutomation();
 }
 
 function sanitizeStateForGuest(state) {
@@ -969,8 +1163,16 @@ function stopRushTimer() {
     app.rushTimerInterval = null;
   }
   app.rushEndsAt = 0;
+  app.rushTickAt = 0;
   dom.rushClock.hidden = true;
   dom.rushClock.classList.remove('is-urgent');
+}
+
+/** True while one player has used up their share of match time on a single decision. */
+function isRushClockWaiting() {
+  if (!app.turnDeadline || app.rollingAnim || board.isAnimating()) return false;
+  const usedMs = app.turnDurationMs - (app.turnDeadline - Date.now());
+  return usedMs > RUSH_FREE_DECISION_MS;
 }
 
 function updateRushClockDisplay() {
@@ -978,7 +1180,10 @@ function updateRushClockDisplay() {
     dom.rushClock.hidden = true;
     return;
   }
-  const remainMs = Math.max(0, app.rushEndsAt - Date.now());
+  const now = Date.now();
+  if (app.rushTickAt && isRushClockWaiting()) app.rushEndsAt += now - app.rushTickAt;
+  app.rushTickAt = now;
+  const remainMs = Math.max(0, app.rushEndsAt - now);
   const remainSec = Math.ceil(remainMs / 1000);
   const mins = Math.floor(remainSec / 60);
   const secs = remainSec % 60;
@@ -986,6 +1191,7 @@ function updateRushClockDisplay() {
   dom.rushClockVal.textContent = app.state.rushDoublePoints
     ? `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')} 2x`
     : `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  if (app.state.rushLastRound) dom.rushClockVal.textContent = 'Last round';
   dom.rushClock.classList.toggle('is-urgent', remainSec <= 60);
 
   if (remainSec <= 60 && remainMs > 0 && isAuthority() && !app.state.rushDoublePoints) {
@@ -998,6 +1204,19 @@ function updateRushClockDisplay() {
   }
 
   if (remainMs <= 0 && isAuthority() && !app.rollingAnim && !board.isAnimating()) {
+    // Finish the round first, so everyone has had the same number of turns.
+    const canSomeonePlay = app.state.turnOrder.some((c) => !app.state.rankings.includes(c) && !app.state.seats[c].away);
+    if (app.state.roundStart === false && canSomeonePlay) {
+      if (app.state.rushLastRound) return;
+      app.state.rushLastRound = true;
+      app.state.seq += 1;
+      dom.rushClockVal.textContent = 'Last round';
+      board.showCallout('Last round', 'six');
+      pushLog('Time is up. The match ends when this round does.');
+      announce('Time is up. The match ends when this round does.');
+      broadcastState();
+      return;
+    }
     clearTimers();
     stopRushTimer();
     const ended = finishRushMatch(app.state);
@@ -1020,10 +1239,11 @@ function startRushTimer(syncedRushEndsAt = 0) {
   }
   if (syncedRushEndsAt > Date.now()) {
     app.rushEndsAt = syncedRushEndsAt;
-  } else if (isAuthority() && app.rushEndsAt <= Date.now()) {
+  } else if (isAuthority() && !app.rushEndsAt) {
     app.rushEndsAt = Date.now() + RUSH_DURATION_SEC * 1000;
   } else if (!app.rushEndsAt) {
-    return;
+    if (!app.state.rushLastRound) return;
+    app.rushEndsAt = Date.now(); // Joined during the last round
   }
   updateRushClockDisplay();
   if (app.rushTimerInterval === null) {
@@ -1388,6 +1608,7 @@ function pruneDepartedSeats(state) {
 
 function syncF4tPresenceAndSeats() {
   if (app.mode !== 'f4t' || !app.meReceived) return;
+  if (app.me.role === ROLE.GUEST && app.participantsReceived) trackHostPresence();
   const presentIds = getPresentParticipantIds();
   if (isAuthority()) {
     let changed = false;
@@ -1449,10 +1670,11 @@ function syncF4tPresenceAndSeats() {
   }
   app.lastPresentIds = new Set(presentIds);
   if (app.me.role === ROLE.GUEST && app.participantsReceived) {
-    const hasOwner = app.participants.some((p) => p.role === ROLE.OWNER);
     const wasOwnerMissing = app.ownerMissing;
-    app.ownerMissing = !hasOwner;
+    app.ownerMissing = !findOwnerId();
     if (app.ownerMissing) {
+      if (wasOwnerMissing) return;
+      app.pausedRushMs = remainingMs(app.rushEndsAt);
       clearHelloRetryTimers();
       clearRollRecoveryTimer();
       stopTurnTimer();
@@ -1526,6 +1748,19 @@ function executeSkip(color) {
   broadcastState();
 }
 
+/** 2v2: a bot plays on for someone who leaves, so their teammate does not lose with them. */
+function coverForTeammate(color) {
+  const partner = app.state.seats[TEAM_PARTNER[color]];
+  if (!app.state.rules.teamMode || partner?.type !== 'human' || partner.away) return false;
+  const seat = app.state.seats[color];
+  delete seat.away;
+  delete app.awayUntil[color];
+  replaceSeatWithBot(color, { reason: 'teammate' });
+  seat.replacedOwnerId = null; // They chose to go, or were removed, so the seat is not held for them
+  broadcastState({ forceSync: true });
+  return true;
+}
+
 function executeRemovePlayer(color, { reason = 'removed' } = {}) {
   if (!isAuthority() || app.state.phase !== 'playing') return;
   // Let a roll or move in progress finish first; it belongs to the current state.
@@ -1536,6 +1771,11 @@ function executeRemovePlayer(color, { reason = 'removed' } = {}) {
   const seat = app.state.seats[color];
   const ownerId = seat?.ownerId;
   const name = getSeatName(color);
+  if (reason === 'removed' && ownerId) app.removedIds.add(ownerId);
+  if (coverForTeammate(color)) {
+    if (reason === 'left' && ownerId !== app.me.id) app.declinedAutoSeatIds.add(ownerId);
+    return;
+  }
   const res = removePlayer(app.state, color);
   if (res.error) return;
   clearTimers();
@@ -1642,6 +1882,16 @@ const bridge = createFree4TalkBridge({
   },
 
   onParticipantList(list) {
+    // Losing everyone at once, or being missing from the list, means this device dropped out.
+    if (app.me.role === ROLE.OWNER && app.state.phase === 'playing') {
+      const ids = (Array.isArray(list) ? list : []).map((p) => String(p?.id));
+      const isAlone = !ids.includes(app.me.id) || ids.length < 2;
+      if (isAlone) app.aloneSince ||= Date.now();
+      else if (app.aloneSince) {
+        noteContactGap(app.aloneSince);
+        app.aloneSince = 0;
+      }
+    }
     app.rawParticipants = Array.isArray(list) ? list : [];
     app.participantsReceived = true;
     syncNormalizedParticipants();
@@ -1714,6 +1964,8 @@ function updateConnectionLabel() {
     dom.connStatus.textContent = 'Not connected';
   } else if (app.me.role === ROLE.OWNER) {
     dom.connStatus.textContent = 'You are the host';
+  } else if (isAuthority()) {
+    dom.connStatus.textContent = 'Hosting for now';
   } else {
     dom.connStatus.textContent = 'Playing as guest';
   }
@@ -1721,6 +1973,11 @@ function updateConnectionLabel() {
 
 function handleOwnerMessage(from, msg) {
   // Always trust `from` from Free4Talk postMessage, never any sender ID inside `msg`.
+  if (msg.type === 'HOST_HANDBACK') {
+    if (app.me.role === ROLE.OWNER) acceptHandback(from, msg);
+    return;
+  }
+
   if (msg.type === 'HELLO_REQUEST') {
     let clearedAway = false;
     if (app.state.phase === 'playing') {
@@ -1934,7 +2191,23 @@ function handleOwnerMessage(from, msg) {
 }
 
 function handleGuestMessage(from, msg) {
+  if (msg.type === 'STATE_SYNC' && app.hostGoneAt && !app.actingHostId) {
+    // While the host is away, a seated player may take over. Everyone then follows only that player.
+    const goneLongEnough = Date.now() - app.hostGoneAt >= HOST_TAKEOVER_MS - 5_000;
+    const isCandidate = getHostCandidates(app.syncedFromOwner ? app.state : msg.state).includes(from);
+    if (!isCandidate || !goneLongEnough) return;
+    app.actingHostId = from;
+    app.ownerMissing = false;
+    if (app.takeoverTimer !== null) window.clearTimeout(app.takeoverTimer);
+    app.takeoverTimer = null;
+    showNotice('Another player is running the match until the host is back.', { tone: 'info' });
+  }
+  if (msg.type === 'STATE_SYNC' && Date.now() - app.hostBackAt < HANDBACK_WAIT_MS
+    && (msg.state?.hostEpoch || 0) < (app.state.hostEpoch || 0)) {
+    return; // The host has not received the newer match yet.
+  }
   const ownerId = findOwnerId();
+  if (!ownerId && app.participantsReceived) return;
   if (ownerId && from !== ownerId) return; // Only accept authoritative state from OWNER.
 
   if (msg.type === 'REACTION' && typeof msg.reactionId === 'string' && REACTION_LABELS[msg.reactionId]) {
@@ -2592,7 +2865,37 @@ async function executeMove(tokenIndex) {
   renderAll();
   scheduleAutomation();
   broadcastTurnTimer();
+  if (ev?.type === 'player_finished') offerEarlyFinish();
+  else if (ev?.type === 'match_finished') showNotice(''); // The offer to finish early is over
   flushDeferredOwnerAction();
+}
+
+/** Host: once someone has won, the rest can play for places or stop there. */
+function offerEarlyFinish() {
+  if (finishAfterWinner(app.state).error) return;
+  showNotice(`${getSeatName(app.state.rankings[0])} wins. Play on for the other places, or finish now.`, {
+    tone: 'info',
+    actionLabel: 'Finish now',
+    onAction: finishNow,
+  });
+}
+
+function finishNow() {
+  if (!isAuthority()) return;
+  if (app.rollingAnim || board.isAnimating()) {
+    enqueueDeferredOwnerAction(finishNow);
+    return;
+  }
+  const res = finishAfterWinner(app.state);
+  if (res.error) return;
+  clearTimers();
+  app.state = res.state;
+  app.displayDice = 0;
+  pushLog(res.event.message);
+  announce(res.event.message);
+  sound.playVictory();
+  renderAll();
+  broadcastState();
 }
 
 /** Host only: picks a Focus Roll number after a pause long enough to read both. */
@@ -2619,7 +2922,7 @@ function scheduleAutomation() {
     const color = app.state.currentColor;
     const someoneCanPlay = app.state.turnOrder.some((c) => !app.state.rankings.includes(c) && !app.state.seats[c].away);
     if (!someoneCanPlay) return; // Wait here instead of skipping in circles.
-    const limitMs = (Number(app.state.rules.turnTimerSec) || 0) * 1000;
+    const limitMs = turnLimitMs();
     if (resolveTurnDeadline(color, limitMs) - Date.now() <= SKIP_DELAY_MS) {
       app.botTimer = window.setTimeout(() => executeSkip(color), SKIP_DELAY_MS);
     } else {
@@ -2764,15 +3067,15 @@ function applyPlayerCountPreset(count) {
 }
 
 const FORMAT_NOTES = {
-  classic: 'Bring all 4 pieces home. Roll a 6 to leave the yard.',
+  classic: 'Bring all 4 pieces home. The longest game: almost 3 times a Sprint with 4 players.',
   open: 'Like Full game, but one piece starts on the track.',
-  sprint: 'A shorter game with 2 pieces each.',
+  sprint: 'A shorter game with 2 pieces each, or 3 each with 2 players.',
   rush: 'Score points for 5 minutes. Highest score wins.',
 };
 
 function updateRulesSummaryPill() {
   const r = app.state.rules || DEFAULT_RULES;
-  dom.rulesSummaryPill.textContent = r.turnTimerSec ? `${r.turnTimerSec}s turns` : 'No timer';
+  dom.rulesSummaryPill.textContent = r.turnTimerSec ? `${r.turnTimerSec}s turns` : 'Relaxed turns';
 }
 
 function getUnseatedParticipants() {
@@ -2864,6 +3167,7 @@ function renderLobbyPanel() {
     btn.disabled = !isHost;
   }
   dom.formatNote.textContent = FORMAT_NOTES[currentFmt];
+  dom.formatNote.hidden = currentFmt !== 'classic'; // Only the long game needs a warning
   dom.rulesFieldset.disabled = !isHost;
   dom.optCaptureToHome.checked = Boolean(app.state.rules.captureToHome);
   dom.optTripleSix.checked = app.state.rules.tripleSixForfeit;
@@ -3509,7 +3813,7 @@ function takeOverBotSeat(color, ownerId) {
   if (!isAuthority() || app.state.phase !== 'playing') return false;
   if (!ownerId || typeof ownerId !== 'string') return false;
   const seat = app.state.seats[color];
-  if (!seat || seat.type !== 'bot') return false;
+  if (!seat || seat.type !== 'bot' || app.removedIds.has(ownerId)) return false;
   const alreadySeated = COLORS.some(
     (c) => app.state.seats[c].type === 'human' && app.state.seats[c].ownerId === ownerId
   );
@@ -3564,6 +3868,8 @@ function replaceSeatWithBot(color, { reason = 'offline' } = {}) {
   app.state.seq += 1;
   const note = reason === 'AFK'
     ? `${COLOR_META[color].name} timed out twice and switched to a bot.`
+    : reason === 'teammate'
+      ? `${COLOR_META[color].name} left. A bot plays on for their teammate.`
     : reason === 'voluntary'
       ? `${COLOR_META[color].name} handed their seat to a bot.`
       : `${COLOR_META[color].name} switched to a bot.`;
@@ -3671,7 +3977,7 @@ function renderCornerPods() {
       seat.type === 'human' &&
       !isMe &&
       rankIdx === -1 &&
-      (isOffline || (app.consecutiveTimeouts[color] || 0) >= 2);
+      (isOffline || isIdlePlayer(color));
     const showLeaveBtn = rankIdx === -1 && isMe;
     const canReclaim = seat.type === 'bot' && seat.replacedOwnerId === app.me.id;
     const canTakeOver =
@@ -3917,7 +4223,7 @@ function renderPlayersList() {
       seat.type === 'human' &&
       !isMe &&
       rankIdx === -1 &&
-      (isOffline || (app.consecutiveTimeouts[color] || 0) >= 2);
+      (isOffline || isIdlePlayer(color));
     const showLeaveBtn =
       app.state.phase === 'playing' &&
       rankIdx === -1 &&
@@ -4102,7 +4408,7 @@ function renderPlayersList() {
           app.pendingLeaveColor = color;
           dom.leaveTitle.textContent = 'Leave this match?';
           dom.leaveSub.textContent = app.state.rules?.teamMode
-            ? 'Your team forfeits and the opposing team wins right away.'
+            ? 'A bot takes your place if your teammate is still playing. Otherwise the other team wins.'
             : 'Your pieces leave the board and you cannot rejoin this match.';
           dom.leaveDialog.showModal();
         });
@@ -4582,7 +4888,7 @@ function renderAll() {
   const hostAway = app.mode === 'f4t' && app.ownerMissing;
   dom.hostAwayPanel.hidden = !hostAway;
   dom.hostAwayNote.textContent = isActive
-    ? 'The match is paused. It carries on from here when they reopen Ludo Pro.'
+    ? 'The match is paused. If they are not back in about 20 seconds, a player takes over and it carries on.'
     : 'You can start once they reopen Ludo Pro.';
   const isPodsMode = !isConnecting && !hostAway && app.state.phase === 'playing';
   if (dom.appMain) {
@@ -4741,6 +5047,7 @@ dom.btnRematch.addEventListener('click', () => {
 window.addEventListener?.('offline', () => {
   if (app.mode !== 'f4t') return;
   app.browserOffline = true;
+  app.offlineSince = Date.now();
   showNotice('Connection lost. Waiting to reconnect...', {
     isError: true,
     dismissible: false,
@@ -4750,6 +5057,8 @@ window.addEventListener?.('offline', () => {
 window.addEventListener?.('online', () => {
   if (app.mode !== 'f4t') return;
   app.browserOffline = false;
+  if (app.offlineSince) noteContactGap(app.offlineSince);
+  app.offlineSince = 0;
   if (!app.ownerMissing) {
     showNotice('');
   }
@@ -4865,6 +5174,7 @@ function performReturnToLobby() {
   }
   pruneDepartedSeats(app.state);
   resetMatchSeatFlags();
+  app.removedIds.clear();
   app.state = resetToLobby(app.state);
   app.declinedAutoSeatIds.clear();
   if (!isBotsEnabled()) {
@@ -5018,7 +5328,7 @@ function renderLobbyDialogPlayers() {
         app.pendingLeaveColor = color;
         dom.leaveTitle.textContent = 'Leave this match?';
         dom.leaveSub.textContent = app.state.rules?.teamMode
-          ? 'Your team forfeits and the opposing team wins right away.'
+          ? 'A bot takes your place if your teammate is still playing. Otherwise the other team wins.'
           : 'Your pieces leave the board and you cannot rejoin this match.';
         dom.leaveDialog.showModal();
       });
@@ -5237,11 +5547,20 @@ dom.btnQuickBot?.addEventListener('click', () => {
   startMatchFromLobby();
 });
 
+/** Names the match, so the host can recognize it after someone else has been running it. */
+function noteMatchHosted() {
+  if (app.me.role !== ROLE.OWNER) return; // A covering player keeps the host's match id
+  app.state.matchId = `${app.hostSessionId}:${Date.now().toString(36)}`;
+  app.state.hostEpoch = 0;
+  app.lastHosted = { matchId: app.state.matchId, hostEpoch: 0 };
+}
+
 function startMatchFromLobby() {
   if (!isAuthority()) return;
   cancelAnimations();
   app.autoDefaultBotColor = null;
   resetMatchSeatFlags();
+  app.removedIds.clear();
 
   let active = activeSeatColors(app.state);
   const botsOn = isBotsEnabled();
@@ -5273,6 +5592,7 @@ function startMatchFromLobby() {
   }
   showLobbyError('');
   app.state = started.state;
+  noteMatchHosted();
   app.moveHistory = [started.state.lastEvent.message];
   app.consecutiveTimeouts = {};
   app.displayDice = 0;
@@ -5412,12 +5732,14 @@ dom.btnPlayAgain.addEventListener('click', () => {
   dom.victoryDialog.close();
   pruneDepartedSeats(app.state);
   resetMatchSeatFlags();
+  app.removedIds.clear();
   const started = startGame(app.state);
   if (started.error) {
     performReturnToLobby();
     return;
   }
   app.state = started.state;
+  noteMatchHosted();
   app.moveHistory = [started.state.lastEvent.message];
   app.consecutiveTimeouts = {};
   app.displayDice = 0;

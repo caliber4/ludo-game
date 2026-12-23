@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
     <title>Ludo Pro for Free4Talk</title>
-    <link rel="icon" type="image/png" href="./icon.png?v=20261223e" />
-    <link rel="stylesheet" href="./styles.css?v=20261223e" />
+    <link rel="icon" type="image/png" href="./icon.png?v=20261224a" />
+    <link rel="stylesheet" href="./styles.css?v=20261224a" />
   </head>
   <body>
     <a class="skip-link" href="#board-heading">Skip to board</a>
@@ -27,7 +27,10 @@
               <h1 class="app-title">Ludo Pro</h1>
               <span class="mode-badge" id="match-mode-badge" hidden></span>
             </div>
-            <p class="conn-status" id="conn-status" aria-live="polite">Connecting…</p>
+            <div class="brand-meta">
+              <p class="conn-status" id="conn-status" aria-live="polite">Connecting…</p>
+              <p class="brand-credit">Built by kidnapper</p>
+            </div>
           </div>
         </div>
 
@@ -243,6 +246,7 @@
                   <button type="button" class="preset-btn" data-format="rush" aria-pressed="false">5 minutes</button>
                 </div>
                 <p class="panel-note" id="format-note"></p>
+                <p class="panel-note" id="dice-note">Dice lean towards comebacks and lively moments. Everyone gets the same mix of numbers.</p>
               </div>
 
               <div class="setup-group">
@@ -401,7 +405,7 @@
 
         <h3 class="dialog-subhead">Focus Roll</h3>
         <ul class="rules-list">
-          <li>The three bars on each picture fill up when luck goes against you: one bar for a roll with no move or a miss by one, two for losing a piece.</li>
+          <li>The three bars on each picture fill up as you play: one bar for capturing a piece, for a roll with no move, or for a miss by one, and two for losing a piece.</li>
           <li>When all three are full, you can roll two different numbers and keep one. Use it now, or save it for a capture or an escape.</li>
           <li>If neither number can move, you keep your Focus Roll. Everyone starts with two bars.</li>
         </ul>
@@ -410,18 +414,20 @@
         <div class="rules-modes-grid">
           <div class="rules-mode-item"><strong>Full game</strong><span>4 pieces each</span></div>
           <div class="rules-mode-item"><strong>Fast start</strong><span>1 piece starts on track</span></div>
-          <div class="rules-mode-item"><strong>Sprint</strong><span>2 pieces each</span></div>
-          <div class="rules-mode-item"><strong>5 minutes</strong><span>Most points wins (2x in last minute)</span></div>
+          <div class="rules-mode-item"><strong>Sprint</strong><span>2 pieces each (3 each with 2 players)</span></div>
+          <div class="rules-mode-item"><strong>5 minutes</strong><span>Most points wins (2x in last minute). The clock waits after 4 seconds on one decision, and the last round is always finished</span></div>
         </div>
 
         <h3 class="dialog-subhead">Timer &amp; connection</h3>
         <ul class="rules-list">
-          <li>Turn clock (12s default, editable in Settings) never pauses. Timeouts auto-play.</li>
-          <li>Disconnected players get 20 seconds to return before their turns are skipped.</li>
+          <li><strong>Turn clock:</strong> 12s default (editable in Settings) and never pauses. Timeouts auto-play.</li>
+          <li><strong>Rejoining after a drop:</strong> Disconnected players get 20 seconds before turns are skipped, and get their seat back automatically when they return (unless removed or replaced). If a bot took your spot, reopen Ludo Pro or tap <strong>Lobby → Reclaim</strong> before another viewer takes it.</li>
+          <li><strong>Leaving &amp; joining mid-match:</strong> Using <strong>Lobby → Leave</strong> (or being <strong>Kicked</strong>) gives up your seat for that match. Viewers watching the game can still join via <strong>Lobby → Take over</strong> on a free bot seat, or ask a player or the host to <strong>Transfer</strong> a seat.</li>
+          <li><strong>Host away:</strong> If the host leaves, a player's device runs the match after 20 seconds and hands it back when the host returns.</li>
         </ul>
 
         <h3 class="dialog-subhead">Fair dice</h3>
-        <p class="rules-summary-note">Everyone is dealt the same mix of numbers, with extra 5s and 6s once the match gets going. The order leans to keep games lively: early 6s bring pieces out, captures and close chases get more likely the longer nobody is caught, sometimes from far away, and a piece left in danger is easier to catch, and trailing players get comeback chances. Near the finish, whoever is ahead rolls plain dice for home. A Focus Roll puts the number you leave back among your next ones, so it changes the order of your numbers, not the mix. No roll is ever certain, and the same rules apply to every seat, including bots.</p>
+        <p class="rules-summary-note">Everyone is dealt the same mix of numbers, with extra 5s and 6s once the match gets going. The order leans to keep games lively: early 6s bring pieces out, trailing players get comeback chances, and there is a small lean towards catching the leader or getting revenge. Other captures get no help from the dice. Near the finish, whoever is ahead rolls plain dice for home. A Focus Roll puts the number you leave back among your next ones, so it changes the order of your numbers, not the mix. No roll is ever certain, and the same rules apply to every seat, including bots.</p>
 
         <h3 class="dialog-subhead">Shortcuts</h3>
         <div class="rules-keys">
@@ -488,7 +494,7 @@
               <option value="15">15 seconds</option>
               <option value="20">20 seconds</option>
               <option value="30">30 seconds</option>
-              <option value="0">No limit</option>
+              <option value="0">Relaxed (2 minutes)</option>
             </select>
           </label>
         </div>
@@ -572,7 +578,7 @@
     <dialog class="app-dialog" id="remove-dialog" aria-labelledby="remove-title">
       <div class="dialog-body">
         <h2 class="dialog-title" id="remove-title">Remove player?</h2>
-        <p class="dialog-sub">Their pieces leave the board and they cannot rejoin this match.</p>
+        <p class="dialog-sub">Their pieces leave the board and they cannot rejoin this match. In teams, a bot plays on for their teammate.</p>
         <div class="dialog-actions">
           <button type="button" class="danger-btn" id="btn-remove-yes">Remove player</button>
           <button type="button" class="secondary-btn" id="btn-remove-no">Keep in match</button>
@@ -605,6 +611,6 @@
 
     <div class="sr-only" id="live-announcer" aria-live="polite" aria-atomic="true"></div>
 
-    <script type="module" src="./js/app.js?v=20261223e"></script>
+    <script type="module" src="./js/app.js?v=20261224a"></script>
   </body>
 </html>

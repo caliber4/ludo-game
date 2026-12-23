@@ -36,6 +36,7 @@ Covers `js/app.js` (`3668` lines), `js/free4talk.js` (`338` lines), and `js/soun
 | Guest -> Owner | `MOVE_TOKEN` | TCP | Playing + `turnPhase === 'move'`, valid `tokenIndex` `0..3` |
 | Owner -> Guest | `STATE_SYNC` | TCP | `{ sessionId, forceSync, state: sanitizeStateForGuest(app.state), history, turnLeftMs, rushLeftMs }` (milliseconds remaining, so device clocks do not matter) |
 | Owner -> Guest | `TURN_TIMER` | TCP | `{ seq, turnLeftMs }` sent after host move animation finishes; queued behind guest animations |
+| Acting host -> Owner | `HOST_HANDBACK` | TCP | `{ state, history, rushLeftMs }` after the host returns; see Host returns below |
 | Guest -> Owner | `REMATCH` | TCP | Finished only; `{ ready }` from a seated player |
 | Owner -> Guest | `REMATCH_STATUS` | TCP | `{ ready: Color[] }` |
 | Owner -> Guest | `ROLL_START` | TCP | `{ suspense }` triggers immediate guest roll shake + `startGuestRollRecovery` (3500ms) |
@@ -47,7 +48,11 @@ Covers `js/app.js` (`3668` lines), `js/free4talk.js` (`338` lines), and `js/soun
 - **Player leaves mid-match (`syncF4tPresenceAndSeats`, `markSeatAway`, `executeSkip`)**: `seat.away = true` is synced to everyone. They get `RECONNECT_GRACE_MS` (20s) to return, then their turns are skipped. Skipping stops when nobody present can play.
 - **Player returns (`markSeatBack`)**: at least `REJOIN_MIN_MS` (8s) to act if it is their turn, never past `turnClock.capAt`, so repeated leaving cannot stretch a turn.
 - **Removing a player (`executeRemovePlayer`)**: host only, offered on away seats, confirmed in `#remove-dialog`.
-- **Host leaves**: guests set `ownerMissing = true` and see `#host-away-panel`. Free4Talk documents no way to hand the OWNER role to someone else, so the match waits. If Free4Talk does promote a guest to `OWNER`, that client clears animations and resumes as host.
+- **Host leaves**: guests set `ownerMissing = true` and see `#host-away-panel`. After `HOST_TAKEOVER_MS` (20s) the first seated player still present becomes acting host (`becomeActingHost`), then the next one 10s later if they do not. The acting host has full authority (`isAuthority`), bumps `state.hostEpoch` and treats the host's seat as away. Guests accept `STATE_SYNC` only from the host, or, once the host has been gone long enough, from one seated player. If Free4Talk does promote a guest to `OWNER`, that client clears animations and resumes as host.
+- **Host returns**: the acting host steps down and sends `HOST_HANDBACK`. The host accepts it (`acceptHandback`) only after a real absence (`noteContactGap`), for the same `matchId`, with a higher `hostEpoch`, from a player seated in the host's own last copy of the match (`isTrustedHandback`). Never check the sender against seats in the message. The host's rules are kept. Guests ignore older states for `HANDBACK_WAIT_MS`. There is no server, so a modified client that is allowed to run the match can still cheat.
+- **5-minute clock**: waits once a decision takes longer than `RUSH_FREE_DECISION_MS` (`isRushClockWaiting`); at zero the round is finished first (`rushLastRound`).
+- **Relaxed turns** (`turnTimerSec: 0`) last `RELAXED_TURN_SEC`, and one missed turn makes a player removable.
+- **2v2**: a bot covers for a player who leaves while their teammate is playing (`coverForTeammate`).
 - **Host snapshot (`L457-521`)**: active match state and `turnClock` are saved to `royal_ludo_host_snapshot` (20 minute TTL). Roll results are saved before the die animation, so refreshing cannot re-roll. After a refresh the host's own clock continues; a guest's turn gets fresh time.
 - **Guest sync queue (`handleGuestMessage`, `applyGuestStateSync`)**: duplicates of `seq` + `phase` are dropped unless `forceSync` or a new `sessionId`. Rolls and moves animate in order; seat-only changes do not replay the last roll.
 - **Lobby auto-seating**: arriving participants fill `['ruby', 'saffron', 'emerald', 'sapphire']` unless seats are locked or they left a seat on purpose (`declinedAutoSeatIds`).

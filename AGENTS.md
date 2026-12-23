@@ -20,7 +20,7 @@ Vanilla ES-module web app (~13.8k lines total). **Do not read full source files 
 
 ## Non-Negotiable Invariants
 
-1. **Host authority & sender trust**: In Free4Talk mode (`app.mode === 'f4t'`), only `ROLE.OWNER` mutates game state (`isAuthority()`). Always validate sender via `event.data.from` from `postMessage`, never payload IDs; guests accept state only from `findOwnerId()`.
+1. **Host authority & sender trust**: In Free4Talk mode (`app.mode === 'f4t'`), only one device mutates game state (`isAuthority()`): `ROLE.OWNER`, or the acting host while the owner is away (see docs/APP_AND_NETWORK.md). Always validate sender via `event.data.from` from `postMessage`, never payload IDs; guests accept state only from `findOwnerId()`.
 2. **State secrecy**: Strip hidden fields via `sanitizeStateForGuest(state)` (`diceBags`, `director`) before sending `STATE_SYNC`.
 3. **Pure engine**: `js/ludo-engine.js` must remain free of DOM/`window`/`document` globals so Node tests import it directly.
 4. **Cache-busting parity**: Whenever editing `styles.css` or any `js/*.js`, bump the `?v=...` query string in lockstep across all 8 references (`index.html` lines 8, 9, 446; `js/app.js` lines 30-33; `js/ui-board.js` line 22).

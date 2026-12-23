@@ -38,6 +38,7 @@ test('Losing a piece fills two bars, and the meter never overflows', () => {
     const hit = applyMove(applyRoll(s, 2).state, 0);
     assert.equal(hit.event.type, 'capture');
     assert.equal(hit.state.charge.saffron, after);
+    assert.equal(hit.state.charge.ruby, MAX_CHARGE);
   }
 });
 
@@ -197,4 +198,18 @@ test('A refresh while choosing brings back the same two numbers', async (t) => {
   assert.ok(await until(() => app.el('move-picker').children.length === 2));
   assert.deepEqual(app.lastState().pendingChoice.dice, choosing.pendingChoice.dice);
   assert.ok(getLegalMoves(choosing, 'ruby', choosing.pendingChoice.dice[0]).length > 0);
+});
+
+test('Making a capture earns a bar too', () => {
+  const s = match({ tokens: { ruby: [2, -1, 56, 56], saffron: [30, -1, 56, 56] } });
+  s.charge.ruby = 0;
+  assert.equal(applyMove(applyRoll(s, 2).state, 0).state.charge.ruby, 1);
+});
+
+test('A two-player Sprint has three pieces each, larger ones two', () => {
+  const lobby = createLobbyState('host');
+  assert.deepEqual(startGame(lobby).state.tokens.ruby, [-1, -1, -1, 56]);
+  lobby.seats.emerald.type = 'human';
+  lobby.seats.saffron.type = 'human';
+  assert.deepEqual(startGame(lobby).state.tokens.ruby, [-1, -1, 56, 56]);
 });

@@ -23,7 +23,7 @@ Uses `createMockNode` (`L9-73`) and `installDomGlobals` (`L75-109`). Tests that 
 | `POV bottom-left board orientation and You (Host) dropdown label` | `778` | `POV_BASE_ROTATION`, `You (Host)` `<option>` |
 | `Reconnect & rejoin: host snapshot restore, forceSync on HELLO_REQUEST, auto-reclaim...` | `856` | `royal_ludo_host_snapshot`, `HELLO_REQUEST`, `offline`/`online` |
 
-### `tests/online-match.test.mjs` (8 tests) and `tests/presence.test.mjs` (3 tests)
+### `tests/online-match.test.mjs` (22 tests) and `tests/presence.test.mjs` (3 tests)
 
 `online-match` boots the real `js/app.js` against a fake Free4Talk parent with mocked timers: the clock surviving tab switches, Rules and a host refresh; away, skip and rejoin; the cap on repeated leaving; removing a player; guests timing from milliseconds remaining; the host-away panel; and rematch. `presence` covers the engine's `skipTurn` and `removePlayer`.
 
@@ -35,7 +35,7 @@ One test per fixed bug. `app-regressions` boots the real `js/app.js` through `te
 
 `match-director` has one trigger and one non-trigger position for each of the 55 situations, plus the limits on the adaptive dice and messages. `balance-sim` is run by hand (not by `npm test`) after any change to `LIVELY`: `node tests/tools/balance-sim.mjs classic 4 1500 1 [--skill] [--teams] [--situations]`. It also reports how dull a match is: `rollsInDullStretches%` (stretches of 8+ rolls with no capture, home, entry, lead change, threat or escape), `longestQuietStretch` and `realChoice%`. Set `LUDO_ENGINE=/path/to/other/ludo-engine.js` to compare versions, and use several seeds.
 
-### `tests/focus-roll.test.mjs` (13 tests)
+### `tests/focus-roll.test.mjs` (15 tests)
 
 Focus Roll meter, two different numbers, the refund, the unchanged mix of numbers, host and guest flow, sender checks, keyboard, timeout and refresh.
 

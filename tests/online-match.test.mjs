@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, mock, test } from 'node:test';
 
+import { applyMove, applyRoll, createLobbyState, startGame } from '../js/ludo-engine.js';
+
 const ORIGIN = 'http://localhost:8080';
 const SNAPSHOT_KEY = 'royal_ludo_host_snapshot';
 let instance = 0;
@@ -266,7 +268,7 @@ test('a guest can ask for a rematch, and the host sees who is ready', async () =
   const app = await boot({ me: 'host', role: 'OWNER', store: rules });
   app.people('host', 'bo');
   app.click('btn-start');
-  await advance(303_000);
+  await advance(1_500_000); // Two idle players: the match clock waits for each of them
   assert.equal(app.sync().state.phase, 'finished');
   const winner = app.sync().state.rankings[0];
   assert.match(app.$('turn-emblem').className, new RegExp(`seat-emblem--${winner}$`), 'the result card wears the winner color');
@@ -302,4 +304,218 @@ test('new matches default to a 12s turn timer and host can change it in Settings
   app.$('opt-turn-timer').value = '30';
   app.$('opt-turn-timer').fire('change');
   assert.equal(app.sync().state.rules.turnTimerSec, 30);
+});
+
+const F = 56;
+const fourSeats = { ruby: 'host', emerald: 'bo', saffron: 'cy', sapphire: 'di' };
+
+/** A match in progress as the host would send it. */
+function midMatch({ rules = {}, seats = { ruby: 'host', saffron: 'bo' }, ...rest } = {}) {
+  const lobby = createLobbyState('host');
+  lobby.seats.saffron.type = 'empty';
+  for (const [color, ownerId] of Object.entries(seats)) Object.assign(lobby.seats[color], { type: 'human', ownerId });
+  Object.assign(lobby.rules, { matchFormat: 'classic', turnTimerSec: 20 }, rules);
+  const { state, error } = startGame(lobby);
+  assert.equal(error, null);
+  const { tokens, ...other } = rest;
+  Object.assign(state.tokens, tokens);
+  return Object.assign(state, { matchId: 'm1', hostEpoch: 0 }, other);
+}
+const saved = (state, extra = {}) => new Map([['royal_ludo_host_snapshot', JSON.stringify({
+  hostId: 'host', savedAt: Date.now(), sessionId: 's', state, moveHistory: [], rushEndsAt: 0, ...extra,
+})]]);
+const resume = async (state, people, extra) => {
+  const app = await boot({ me: 'host', role: 'OWNER', store: saved(state, extra) });
+  app.people(...people);
+  await advance(50);
+  return app;
+};
+const watch = async (me, state, people) => {
+  const app = await boot({ me, role: 'GUEST' });
+  app.people(...people);
+  app.message('host', { type: 'STATE_SYNC', sessionId: 's', state, history: [], turnLeftMs: 0, rushLeftMs: 200_000 });
+  await advance(50);
+  return app;
+};
+
+test('5-minute game: stalling does not use up the match clock', async () => {
+  const app = await resume(midMatch({ rules: { matchFormat: 'rush', turnTimerSec: 30 } }), ['host', 'bo'], { rushEndsAt: Date.now() + 100_000 });
+  await advance(24_000);
+  app.returnToTab();
+  const left = app.sync().rushLeftMs;
+  assert.ok(left > 94_000 && left <= 96_500, `only the first 4 seconds count, ${left} left`);
+});
+
+test('5-minute game: when time runs out, everyone still gets the same number of turns', async () => {
+  const start = midMatch({ rules: { matchFormat: 'rush' } });
+  const app = await resume({ ...start, roundStart: false }, ['host', 'bo'], { rushEndsAt: Date.now() + 1_000 });
+  await advance(1_500);
+  assert.equal(app.sync().state.phase, 'playing');
+  assert.equal(app.sync().state.rushLastRound, true);
+  assert.equal(app.$('rush-clock-val').textContent, 'Last round');
+  await advance(120_000);
+  assert.equal(app.sync().state.phase, 'finished');
+  const rolls = app.sync().state.telemetry.rollHistogram.saffron.reduce((a, b) => a + b, 0);
+  assert.ok(rolls >= 1, 'the last player had their turn');
+});
+
+test('5-minute game: time running out between rounds ends the match at once', async () => {
+  const app = await resume(midMatch({ rules: { matchFormat: 'rush' } }), ['host', 'bo'], { rushEndsAt: Date.now() + 1_000 });
+  await advance(1_500);
+  assert.equal(app.sync().state.phase, 'finished');
+});
+
+test('Relaxed turns still end, and one missed turn lets the host remove an idle player', async () => {
+  const app = await resume(midMatch({ rules: { turnTimerSec: 0 }, currentColor: 'saffron', tokens: { saffron: [5, 9, -1, -1] } }), ['host', 'bo']);
+  const removeButton = () => app.$('player-list').children.flatMap((li) => li.children).find((n) => n.textContent === 'Remove');
+  await advance(110_000);
+  assert.equal(app.sync().state.rollCount, 0, 'nobody is rushed');
+  assert.equal(removeButton(), undefined);
+  await advance(12_000);
+  assert.equal(app.sync().state.rollCount, 1);
+  assert.ok(removeButton());
+});
+
+test('2v2: a bot plays on when someone leaves, so their teammate is not beaten by it', async () => {
+  const app = await resume(midMatch({ seats: fourSeats, rules: { teamMode: true } }), ['host', 'bo', 'cy', 'di']);
+  app.message('bo', { type: 'LEAVE_MATCH', color: 'emerald' });
+  let { state } = app.sync();
+  assert.equal(state.phase, 'playing');
+  assert.equal(state.seats.emerald.type, 'bot');
+  app.message('bo', { type: 'HELLO_REQUEST' });
+  assert.equal(app.sync().state.seats.emerald.type, 'bot', 'the seat is not handed back by a resync');
+  app.message('di', { type: 'LEAVE_MATCH', color: 'sapphire' });
+  ({ state } = app.sync());
+  assert.equal(state.phase, 'finished', 'with the whole team gone, the others win');
+  assert.deepEqual([...state.rankings.slice(0, 2)].sort(), ['ruby', 'saffron']);
+});
+
+test('2v2: a removed player cannot take the seat straight back', async () => {
+  const app = await resume(midMatch({ seats: fourSeats, rules: { teamMode: true } }), ['host', 'bo', 'cy', 'di']);
+  app.people('host', 'cy', 'di');
+  app.$('player-list').children.flatMap((li) => li.children).find((n) => n.textContent === 'Remove').fire('click');
+  app.click('btn-remove-yes');
+  assert.equal(app.sync().state.seats.emerald.type, 'bot');
+  app.people('host', 'bo', 'cy', 'di');
+  app.message('bo', { type: 'TAKE_OVER_BOT', color: 'emerald' });
+  assert.equal(app.sync().state.seats.emerald.type, 'bot');
+});
+
+test('After first place, the host can finish the match without playing out the rest', async () => {
+  const seats = { ruby: 'host', emerald: 'bo', saffron: 'cy' };
+  const state = midMatch({ seats, tokens: { ruby: [F, F, F, 55], emerald: [5, -1, -1, -1], saffron: [40, -1, -1, -1] } });
+  const app = await resume(applyRoll(state, 1).state, ['host', 'bo', 'cy']);
+  await advance(6_000);
+  assert.deepEqual(app.sync().state.rankings, ['ruby']);
+  assert.equal(app.sync().state.phase, 'playing', 'the others can still play for places');
+  assert.equal(app.$('notice-banner').hidden, false);
+  app.click('notice-action');
+  assert.equal(app.sync().state.phase, 'finished');
+  assert.deepEqual(app.sync().state.rankings, ['ruby', 'saffron', 'emerald']);
+});
+
+test('When the host leaves, the next player runs the match after 20 seconds', async () => {
+  const bo = await watch('bo', midMatch(), ['host', 'bo']);
+  bo.people('bo', 'zed');
+  await advance(19_000);
+  assert.equal(bo.outbox('STATE_SYNC').length, 0);
+  assert.equal(bo.$('host-away-panel').hidden, false);
+  await advance(2_000);
+  const { state } = bo.sync();
+  assert.equal(state.hostEpoch, 1);
+  assert.equal(state.matchId, 'm1');
+  assert.equal(state.seats.ruby.away, true, 'the host is treated like anyone who leaves');
+  assert.equal(bo.$('host-away-panel').hidden, true);
+  assert.equal(bo.$('conn-status').textContent, 'Hosting for now');
+  await advance(90_000);
+  assert.ok(bo.sync().state.rollCount >= 1, 'the match goes on');
+});
+
+test('The match is handed back when the host returns', async () => {
+  const bo = await watch('bo', midMatch(), ['host', 'bo']);
+  bo.people('bo', 'zed');
+  await advance(60_000);
+  const before = bo.sync().state;
+  assert.equal(before.hostEpoch, 1);
+  bo.people('host', 'bo');
+  await advance(50);
+  const handed = bo.outbox('HOST_HANDBACK')[0];
+  assert.ok(handed.state.seq >= before.seq);
+  assert.equal(handed.state.diceBags, undefined);
+  bo.message('host', { type: 'STATE_SYNC', sessionId: 'x', forceSync: true, state: midMatch({ rollCount: 77 }), history: [] });
+  await advance(100);
+  bo.message('host', { type: 'STATE_SYNC', sessionId: 'x', forceSync: true, state: { ...handed.state, currentColor: 'saffron' }, history: [] });
+  await advance(100);
+  assert.equal(bo.$('conn-status').textContent, 'Playing as guest');
+  assert.equal(bo.$('host-away-panel').hidden, true);
+  bo.message('bo', { type: 'STATE_SYNC', state: midMatch() });
+  const syncs = bo.outbox('STATE_SYNC').length;
+  await advance(5_000);
+  assert.equal(bo.outbox('STATE_SYNC').length, syncs, 'only the host runs the match now');
+});
+
+test('Guests follow only a seated player, and only once the host has been gone a while', async () => {
+  const seats = { ruby: 'host', emerald: 'bo', saffron: 'cy' };
+  const cy = await watch('cy', midMatch({ seats }), ['host', 'bo', 'cy', 'eve']);
+  const fake = { type: 'STATE_SYNC', sessionId: 'e', forceSync: true, state: midMatch({ seats, hostEpoch: 1, currentColor: 'saffron' }), history: [], turnLeftMs: 15_000 };
+  const isPaused = () => !cy.$('host-away-panel').hidden;
+  cy.message('bo', fake);
+  await advance(50);
+  assert.equal(cy.$('btn-roll').disabled, true, 'the host is still here');
+  cy.people('bo', 'cy', 'eve');
+  cy.message('bo', fake);
+  await advance(50);
+  assert.ok(isPaused(), 'too early');
+  await advance(20_500);
+  cy.message('eve', fake);
+  await advance(50);
+  assert.ok(isPaused(), 'watchers cannot run the match');
+  cy.message('bo', fake);
+  await advance(50);
+  assert.equal(isPaused(), false);
+  assert.equal(cy.$('btn-roll').disabled, false);
+  await advance(15_000);
+  assert.equal(cy.outbox('STATE_SYNC').length, 0, 'only one player takes over');
+});
+
+test('The next player steps in if the first one does not', async () => {
+  const seats = { ruby: 'host', emerald: 'bo', saffron: 'cy' };
+  const cy = await watch('cy', midMatch({ seats }), ['host', 'bo', 'cy']);
+  cy.people('bo', 'cy');
+  await advance(28_000);
+  assert.equal(cy.outbox('STATE_SYNC').length, 0);
+  await advance(3_000);
+  assert.equal(cy.sync().state.hostEpoch, 1);
+});
+
+test('A returning host picks up the newer match, but never takes one from a player while present', async () => {
+  const old = midMatch();
+  const played = applyRoll(old, 3).state;
+  const newerSeq = played.seq + 40;
+  const newer = { ...played, hostEpoch: 1, seq: newerSeq, seats: { ...played.seats, ruby: { ...played.seats.ruby, away: true } } };
+  const handback = { type: 'HOST_HANDBACK', state: newer, history: ['Later'], rushLeftMs: 0 };
+
+  const refreshed = await resume(old, ['host', 'bo']);
+  refreshed.message('bo', handback);
+  assert.equal(refreshed.sync().state.rollCount, 0, 'a quick refresh is not an absence');
+
+  const returned = await resume(old, ['host', 'bo', 'eve'], { savedAt: Date.now() - 60_000 });
+  returned.message('eve', handback);
+  assert.equal(returned.sync().state.rollCount, 0, 'watchers cannot hand anything over');
+  const eveSeated = { ...newer.seats, saffron: { ...newer.seats.saffron, ownerId: 'eve' } };
+  returned.message('eve', { ...handback, state: { ...newer, seats: eveSeated } });
+  assert.equal(returned.sync().state.rollCount, 0, 'a watcher cannot write themselves into a seat');
+  returned.message('bo', { ...handback, state: { ...newer, tokens: { ...newer.tokens, saffron: [99, 99, 99, 99] } } });
+  returned.message('bo', { ...handback, state: { ...newer, seats: { ...newer.seats, emerald: { type: 'human', ownerId: 'nobody' } } } });
+  returned.message('bo', { ...handback, state: { ...newer, matchId: 'other' } });
+  returned.message('bo', { ...handback, state: { ...newer, hostEpoch: 0 } });
+  returned.message('bo', { ...handback, state: { hostEpoch: 5, matchId: 'm1' } });
+  assert.equal(returned.sync().state.rollCount, 0);
+  returned.message('bo', { ...handback, state: { ...newer, rules: { ...newer.rules, turnTimerSec: 1 } } });
+  const { state } = returned.sync();
+  assert.equal(state.rules.turnTimerSec, 20, 'the host keeps their own settings');
+  assert.equal(state.rollCount, 1);
+  assert.equal(state.hostEpoch, 1);
+  assert.equal(state.seats.ruby.away, undefined, 'the host is back in their seat');
+  assert.ok(state.seq > newerSeq);
 });

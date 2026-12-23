@@ -174,14 +174,14 @@ function shareOf(face, options) {
   return hits / 6000;
 }
 
-/** Past the opening, just after a capture, so neither of those leans applies. */
+/** Past the opening, so its lean no longer applies. */
 const settled = { rollCount: 100, story: { lastHitAt: { sapphire: 100 } } };
 const chase = { ...settled, tokens: { ruby: [10, 0, 0], saffron: [38, 30] } }; // a 2 catches the leader
 
 test('Quiet matches lean toward action, and several shocks in a row bring plain dice back', () => {
   const quiet = shareOf(2, { ...chase, director: { heat: 0 } });
   const shaken = shareOf(2, { ...chase, director: { heat: 6 } });
-  assert.ok(quiet > 0.2, `quiet ${quiet}`);
+  assert.ok(quiet > shaken + 0.02 && quiet < 0.35, `quiet ${quiet}`);
   assert.ok(Math.abs(shaken - 1 / 6) < 0.025, `shaken ${shaken}`);
 });
 
@@ -218,19 +218,11 @@ const hunt = (ago, options = {}) => shareOf(2, {
   ...options, story: { lastHitAt: { sapphire: 100 - ago }, ...options.story },
 });
 
-const hunting = { seats: 4, rollCount: 100, director: { heat: 6 }, story: { lastHitAt: { sapphire: 70 } } };
-
-test('Captures get likelier while nobody is caught and ease off right after one', () => {
-  const [fresh, quiet, long] = [0, 10, 40].map((ago) => hunt(ago));
-  assert.ok(Math.abs(fresh - 1 / 6) < 0.025, `just after a capture ${fresh}`);
-  assert.ok(quiet > fresh + 0.02 && long > quiet + 0.02, `${fresh} ${quiet} ${long}`);
-  assert.ok(long < 0.5, `a capture is never close to certain: ${long}`);
-});
-
-test('Capture pressure ignores how many captures a match has already had', () => {
-  const none = hunt(20, { capturesCount: { ruby: 0, emerald: 0, saffron: 0, sapphire: 0 } });
-  const many = hunt(20, { capturesCount: { ruby: 30, emerald: 30, saffron: 30, sapphire: 30 } });
-  assert.equal(none, many);
+test('An ordinary capture is never favored, however long nobody has been caught', () => {
+  for (const ago of [0, 10, 40, 90]) {
+    const share = hunt(ago);
+    assert.ok(Math.abs(share - 1 / 6) < 0.025, `${ago} rolls since a capture: ${share}`);
+  }
 });
 
 test('Every player is dealt the same extra 5s and 6s once the opening is over', () => {
@@ -266,12 +258,10 @@ test('Leaving a piece in danger counts as a mistake only when the player had a b
   assert.equal(risksAfter(1, { die: 1 }), 0, 'a 1 could not have taken it out of danger');
 });
 
-test('A piece parked in danger is caught more often, but never surely', () => {
+test('The dice do not punish a piece left in danger', () => {
   const base = { ...settled, director: { heat: 6 }, tokens: { ruby: [36, 0, 0], saffron: [14, 30, 2] } };
   const share = (risk) => shareOf(4, { ...base, story: { ...settled.story, risks: { saffron: [risk] } } });
-  const [none, once, often, always] = [0, 1, 3, 50].map(share);
-  assert.ok(none < once && once < often, `${none} ${once} ${often}`);
-  assert.ok(Math.abs(often - always) < 0.03 && always < 0.5, `${often} ${always}`);
+  assert.equal(share(0), share(3));
 });
 
 test('Catching a parked piece says why, and the piece starts clean afterwards', () => {
@@ -289,21 +279,6 @@ test('A match saved before mistakes were counted keeps playing', () => {
   assert.equal(applyMove(applyRoll(s, 4).state, 1).error, null);
 });
 
-test('Catching someone from far away is sometimes likelier than from close up', () => {
-  const tokens = (gap) => ({ ruby: [10, 0, 0], emerald: [30, 30, 0], saffron: [36 + gap, 0, 0] });
-  const far = shareOf(5, { ...hunting, tokens: tokens(5) });
-  const near = shareOf(2, { ...hunting, tokens: tokens(2) });
-  assert.ok(far > near + 0.02 && far < 0.5, `${far} ${near}`);
-});
-
-test('Quiet play brings hunters within reach of any rival, not only the leader', () => {
-  // Yellow is 8 ahead of Red and is not the leader: a 4 stops 4 behind.
-  const tokens = { ruby: [9, 0, 0], emerald: [30, 30, 0], saffron: [43, 0, 0] };
-  const quiet = shareOf(4, { ...settled, seats: 4, tokens, director: { heat: 0 } });
-  const shaken = shareOf(4, { ...settled, seats: 4, tokens, director: { heat: 6 } });
-  assert.ok(quiet > shaken, `${quiet} ${shaken}`);
-});
-
 test('A threat names the hunter and the hunted, and a long catch counts as a big one', () => {
   const threat = applyMove(applyRoll(setup({ tokens: { ruby: [1], saffron: [35] }, rollCount: 12 }), 3).state, 0).event;
   assert.equal(threat.moment, 'hunter_behind');
@@ -314,10 +289,6 @@ test('A threat names the hunter and the hunted, and a long catch counts as a big
   assert.equal(strike.captureLevel, 2);
   assert.equal(strike.longCatch, true);
   assert.equal(captureEvent({}).longCatch, false);
-});
-
-test('A player with one piece on the track is hunted less', () => {
-  assert.ok(hunt(40, { tokens: { ruby: [10, 0, 0], emerald: [30, 30, 0], saffron: [38] } }) < hunt(40) - 0.03);
 });
 
 test('In 2v2 a long quiet spell still never helps a player hunt their partner', () => {
@@ -339,9 +310,11 @@ test('Near the finish, whoever is ahead rolls plain dice for home while chasers 
   assert.ok(ahead < behind - 0.04, `${ahead} ${behind}`);
 });
 
-test('A player one roll from winning is announced, and so is a win that gets stopped', () => {
+test('No message gives away that the next roll could win, but a stopped win is announced', () => {
   const point = applyMove(applyRoll(setup({ tokens: { ruby: [5], saffron: [F, F, F, 52] }, rollCount: 90 }), 2).state, 0);
-  assert.equal(point.event.moment, 'match_point');
+  assert.ok(point.state.director.situations.includes('match_point'));
+  assert.notEqual(point.event.moment, 'match_point');
+  assert.doesNotMatch(point.event.message, /next roll|could win/i);
   const stopped = captureEvent({ tokens: { ruby: [17], saffron: [F, F, F, 46] }, rollCount: 90 });
   assert.equal(stopped.moment, 'win_stopped');
 });
