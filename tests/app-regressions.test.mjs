@@ -581,8 +581,67 @@ test('Move picker lists action-coded pills and sends MOVE_TOKEN on click', async
     assert.equal(buttons[2].children[1].textContent, 'Out');
     assert.equal(buttons[3].children[1].textContent, '+6');
 
-    buttons[0].click();
+    const move = buttons[0];
+    move.click();
+    assert.equal(app.el('turn-status').textContent, 'Moving…');
+    move.click();
     assert.deepEqual(app.sent('MOVE_TOKEN').map((m) => m.tokenIndex), [0]);
+  } finally {
+    app.stop();
+  }
+});
+
+test('Guests see the saved roll during the host animation and unlock only on sync', async () => {
+  const before = match({ next: { ruby: 3, saffron: 6 } });
+  before.currentColor = 'saffron';
+  const host = await loadHost(before);
+  const initial = host.lastState();
+  host.message('guest', { type: 'ROLL_DICE' });
+  const start = host.sent('ROLL_START').at(-1);
+  assert.equal(start.preview.dice, 6);
+  assert.equal(start.rollCount, 1);
+  assert.equal(host.lastState().rollCount, 0);
+  assert.ok(await until(() => host.lastState().rollCount === 1));
+  const result = host.lastState();
+  host.stop();
+
+  const app = await loadApp();
+  try {
+    app.send({ cmd: 'ME', data: { id: 'guest', role: 'GUEST' } });
+    app.participants('host', 'guest');
+    app.send({ cmd: 'READY' });
+    app.message('host', { type: 'STATE_SYNC', sessionId: 's', forceSync: true, state: initial });
+    assert.ok(await until(() => !app.el('btn-roll').disabled));
+    app.el('btn-roll').click();
+    app.message('host', start);
+    assert.ok(await until(() => app.callouts().includes('6! Roll again')));
+    assert.equal(app.el('btn-roll').disabled, true);
+    app.key('r');
+    assert.equal(app.sent('ROLL_DICE').length, 1);
+    app.message('host', { type: 'STATE_SYNC', sessionId: 's', state: result });
+    assert.ok(await until(() => !app.el('move-picker').hidden));
+    assert.equal(app.callouts().filter((text) => text === '6! Roll again').length, 1);
+  } finally {
+    app.stop();
+  }
+});
+
+test('A burst of queued turns skips an obsolete roll and keeps the latest guest decision', async () => {
+  const app = await loadApp();
+  try {
+    app.send({ cmd: 'ME', data: { id: 'guest', role: 'GUEST' } });
+    app.participants('host', 'guest');
+    app.send({ cmd: 'READY' });
+    const initial = match({ rules: { matchFormat: 'classic' } });
+    app.message('host', { type: 'STATE_SYNC', sessionId: 's', forceSync: true, state: initial });
+    await until(() => !app.el('turn-panel').hidden);
+    const missed = applyRoll(initial, 3).state;
+    const current = applyRoll(missed, 6).state;
+    app.message('host', { type: 'STATE_SYNC', sessionId: 's', state: missed });
+    app.message('host', { type: 'STATE_SYNC', sessionId: 's', state: current, turnLeftMs: 9000 });
+    assert.ok(await until(() => app.el('turn-status').textContent === 'Tap a ringed piece to move'));
+    assert.deepEqual(app.callouts().filter(Boolean), ['6! Roll again']);
+    assert.equal(app.el('turn-timer').hidden, false);
   } finally {
     app.stop();
   }

@@ -38,11 +38,11 @@ import {
   shouldBotUseCharge,
   MAX_CHARGE,
   activeSeatColors,
-} from './ludo-engine.js?v=20261224a';
-import { createBoardRenderer } from './ui-board.js?v=20261224a';
-import { createFree4TalkBridge, ROLE, DISPLAY_MODE } from './free4talk.js?v=20261224a';
-import { createSoundEngine } from './sound.js?v=20261224a';
-import { createDiceRenderer } from './dice-canvas.js?v=20261224a';
+} from './ludo-engine.js?v=20261224b';
+import { createBoardRenderer } from './ui-board.js?v=20261224b';
+import { createFree4TalkBridge, ROLE, DISPLAY_MODE } from './free4talk.js?v=20261224b';
+import { createSoundEngine } from './sound.js?v=20261224b';
+import { createDiceRenderer } from './dice-canvas.js?v=20261224b';
 
 const STORAGE_THEME = 'royal_ludo_theme';
 const STORAGE_MUTED = 'royal_ludo_muted';
@@ -453,6 +453,9 @@ const app = {
   syncedFromOwner: false,
   guestReceivedRollStart: false,
   guestSentRoll: false,
+  guestPreview: null,
+  guestDecisionPending: false,
+  latestGuestState: null,
   bufferedRollAt: 0,
   guestSyncQueue: Promise.resolve(),
   lastQueuedSyncSeq: -1,
@@ -904,6 +907,12 @@ function updateTurnTimerBar() {
 }
 
 function clearRollRecoveryTimer() {
+  app.guestDecisionPending = false;
+  if (app.guestPreview) {
+    app.guestPreview = null;
+    app.diceRollToken += 1;
+    diceCanvas?.cancel();
+  }
   if (app.rollRecoveryTimer !== null) {
     window.clearTimeout(app.rollRecoveryTimer);
     app.rollRecoveryTimer = null;
@@ -914,6 +923,7 @@ function startGuestRollRecovery() {
   clearRollRecoveryTimer();
   app.rollRecoveryTimer = window.setTimeout(() => {
     app.rollRecoveryTimer = null;
+    clearRollRecoveryTimer();
     if (app.mode !== 'f4t' || isAuthority()) return;
     app.rollingAnim = false;
     app.guestReceivedRollStart = false;
@@ -2232,6 +2242,12 @@ function handleGuestMessage(from, msg) {
   }
 
   if (msg.type === 'ROLL_START' && app.state.phase === 'playing') {
+    // A new roll can arrive while a slow client is still drawing the previous turn.
+    // In that case let the ordered state queue handle the result.
+    // Focus Roll increments the count when a number is kept.
+    const expectedCount = app.state.rollCount + (msg.preview?.type === 'choice_roll' ? 0 : 1);
+    if (msg.preview && (board.isAnimating() || msg.rollCount !== expectedCount ||
+        msg.preview.color !== app.state.currentColor || app.guestPreview)) return;
     stopTurnTimer();
     app.rollingAnim = true;
     app.guestReceivedRollStart = true;
@@ -2242,10 +2258,16 @@ function handleGuestMessage(from, msg) {
     dom.rollPrimary.textContent = 'Rolling…';
     dom.dieFace.classList.remove('is-six', 'is-miss');
     dom.dieFace.classList.add('is-rolling');
-    if (!alreadyShook) {
+    startGuestRollRecovery();
+    if (msg.preview) {
+      // Only animate the host's saved result. Controls stay locked until STATE_SYNC.
+      app.guestPreview = {
+        key: rollEventKey(msg.rollCount, msg.preview),
+        done: runDiceTumble(msg.preview, { preview: true, alreadyShook }).catch(() => false),
+      };
+    } else if (!alreadyShook) {
       sound.playDiceShake(msg.suspense || 'normal');
     }
-    startGuestRollRecovery();
     return;
   }
 
@@ -2290,8 +2312,16 @@ function handleGuestMessage(from, msg) {
       app.champion = { ownerId, streak };
     }
 
+    app.latestGuestState = incoming;
     app.guestSyncQueue = app.guestSyncQueue
-      .then(() => applyGuestStateSync(incoming, historyCopy, syncedTurnEndsAt, isNewHostSession || skipStaleAnim, syncedRushEndsAt))
+      .then(() => {
+        // A burst after a network stall can contain several entire turns.
+        // Avoid replaying obsolete turns while the current player's clock runs.
+        const latest = app.latestGuestState;
+        if (!isForceSync && !isNewHostSession && incoming.phase === 'playing' &&
+            latest.matchId === incoming.matchId && latest.rollCount > incoming.rollCount) return;
+        return applyGuestStateSync(incoming, historyCopy, syncedTurnEndsAt, isNewHostSession || skipStaleAnim, syncedRushEndsAt);
+      })
       .catch(() => {
         clearRollRecoveryTimer();
         app.rollingAnim = false;
@@ -2304,6 +2334,10 @@ function handleGuestMessage(from, msg) {
 }
 
 async function applyGuestStateSync(incoming, historyCopy, syncedTurnEndsAt, isNewHostSession = false, syncedRushEndsAt = 0) {
+  const preview = app.guestPreview;
+  if (preview && incoming.lastEvent && preview.key === rollEventKey(incoming.rollCount, incoming.lastEvent)) {
+    app.guestPreview = null;
+  }
   clearRollRecoveryTimer();
   const prevPhase = app.state.phase;
   const prevMoveSeq = app.state.lastMove ? app.state.lastMove.seq : -1;
@@ -2344,7 +2378,7 @@ async function applyGuestStateSync(incoming, historyCopy, syncedTurnEndsAt, isNe
     (ev.type === 'rolled' || ev.type === 'no_moves' || ev.type === 'triple_six' || ev.type === 'choice_roll');
   const shownDie = isRollEventType ? getShownDie(ev) : 0;
   const rollKey = isRollEventType
-    ? `${incoming.rollCount || 0}:${ev.type}:${shownDie}`
+    ? rollEventKey(incoming.rollCount, ev)
     : '';
   const isNewRollEvent =
     !isInitialGuestSync &&
@@ -2361,7 +2395,7 @@ async function applyGuestStateSync(incoming, historyCopy, syncedTurnEndsAt, isNe
     let rollGuardTimer = null;
     try {
       await Promise.race([
-        runDiceTumble(ev, { quickFinish }),
+        preview?.key === rollKey ? preview.done : runDiceTumble(ev, { quickFinish }),
         new Promise((resolve) => {
           rollGuardTimer = window.setTimeout(() => {
             app.diceRollToken += 1;
@@ -2374,6 +2408,8 @@ async function applyGuestStateSync(incoming, historyCopy, syncedTurnEndsAt, isNe
       ]);
     } finally {
       if (rollGuardTimer !== null) window.clearTimeout(rollGuardTimer);
+      app.rollingAnim = false;
+      dom.dieFace.classList.remove('is-rolling', 'is-waiting-roll');
     }
   } else {
     if (app.rollingAnim || app.guestReceivedRollStart || app.guestSentRoll) {
@@ -2514,13 +2550,17 @@ function showEventCallout(ev) {
   }
 }
 
+function rollEventKey(count, ev) {
+  return `${count || 0}:${ev.type}:${getShownDie(ev)}`;
+}
+
 /** The number the die lands on. A Focus Roll lands on its first number, then shows both to pick from. */
 function getShownDie(ev) {
   return (ev.type === 'choice_roll' ? ev.diceOptions[0] : ev.dice) || 0;
 }
 
 /** Shows a roll on the die. A number picked from a Focus Roll was already rolled, so it is set without a tumble. */
-async function runDiceTumble(ev, { quickFinish = false } = {}) {
+async function runDiceTumble(ev, { quickFinish = false, preview = false, alreadyShook = false } = {}) {
   const finalValue = getShownDie(ev);
   const outcomeType = ev.type;
   const suspense = ev.suspense || 'normal';
@@ -2539,7 +2579,7 @@ async function runDiceTumble(ev, { quickFinish = false } = {}) {
   }
   dom.dieFace.classList.remove('is-six', 'is-miss', 'is-land', 'is-flip-a', 'is-flip-b', 'is-cube-active', 'is-waiting-roll');
   dom.dieFace.classList.add('is-rolling');
-  if (!quickFinish && !isPicked) {
+  if (!quickFinish && !isPicked && !alreadyShook) {
     sound.playDiceShake(suspense);
   }
 
@@ -2618,7 +2658,7 @@ async function runDiceTumble(ev, { quickFinish = false } = {}) {
     }, 420);
     return true;
   } finally {
-    if (token === app.diceRollToken) {
+    if (!preview && token === app.diceRollToken) {
       app.rollingAnim = false;
       dom.dieFace.classList.remove('is-rolling', 'is-waiting-roll');
     }
@@ -2681,8 +2721,16 @@ function handleRollRequest({ focus = false } = {}) {
   executeRoll({ focus });
 }
 
+function waitForGuestDecision() {
+  startGuestRollRecovery();
+  app.guestDecisionPending = true;
+  hideMovePicker();
+  dom.turnStatus.textContent = app.state.turnPhase === 'move' ? 'Moving…' : 'Keeping die…';
+}
+
 function handleChooseDieRequest(index) {
   sound.unlock();
+  if (app.guestDecisionPending) return;
   if (app.state.phase !== 'playing' || app.state.turnPhase !== 'choose_die') return;
   if (board.isAnimating() || app.rollingAnim) return;
   if (!isLocalUsersTurn()) return;
@@ -2691,9 +2739,7 @@ function handleChooseDieRequest(index) {
   if (app.mode === 'f4t' && !isAuthority()) {
     const ownerId = findOwnerId();
     if (ownerId && bridge.sendTcp(ownerId, { type: 'CHOOSE_DIE', index })) {
-      stopTurnTimer();
-      startGuestRollRecovery();
-      hideMovePicker();
+      waitForGuestDecision();
     }
     return;
   }
@@ -2704,6 +2750,7 @@ function handleChooseDieRequest(index) {
 
 function handleMoveRequest(tokenIndex) {
   sound.unlock();
+  if (app.guestDecisionPending) return;
   if (app.state.phase !== 'playing' || app.state.turnPhase !== 'move') return;
   if (board.isAnimating() || app.rollingAnim) return;
   if (!isLocalUsersTurn()) return;
@@ -2715,8 +2762,7 @@ function handleMoveRequest(tokenIndex) {
   if (app.mode === 'f4t' && !isAuthority()) {
     const ownerId = findOwnerId();
     if (ownerId && bridge.sendTcp(ownerId, { type: 'MOVE_TOKEN', tokenIndex })) {
-      stopTurnTimer();
-      startGuestRollRecovery();
+      waitForGuestDecision();
     }
     return;
   }
@@ -2794,7 +2840,11 @@ async function playRollResult(res) {
   if (app.mode === 'f4t' && isAuthority() && !ev.fromChoice) {
     const targets = getOtherParticipants();
     if (targets.length > 0) {
-      bridge.sendTcp(targets, { type: 'ROLL_START', suspense: ev.suspense || 'normal' });
+      const { type, color, dice, diceOptions, suspense, nearMiss, chargeReady } = ev;
+      bridge.sendTcp(targets, {
+        type: 'ROLL_START', suspense: suspense || 'normal', rollCount: res.state.rollCount,
+        preview: { type, color, dice, diceOptions, suspense, nearMiss: nearMiss && { kind: nearMiss.kind }, chargeReady },
+      });
     }
   }
 
@@ -3576,7 +3626,9 @@ function renderTurnCard() {
 
   let secondary = '';
   let status = ''; // Visible line under the die. The same facts reach screen readers through the button.
-  if (app.rollingAnim) {
+  if (app.guestDecisionPending) {
+    status = isMove ? 'Moving…' : 'Keeping die…';
+  } else if (app.rollingAnim) {
     dom.rollPrimary.textContent = 'Rolling…';
     status = 'Rolling…';
   } else if (isMove) {
@@ -4799,7 +4851,7 @@ function renderMovePicker(legalMoves) {
   if (!dom.movePicker) return;
   const { turnPhase, currentColor: color } = app.state;
   const isMyDecision =
-    app.state.phase === 'playing' && isLocalUsersTurn() && !app.rollingAnim && !board.isAnimating();
+    !app.guestDecisionPending && app.state.phase === 'playing' && isLocalUsersTurn() && !app.rollingAnim && !board.isAnimating();
   let options = [];
   let groupLabel = 'Choose a piece to move';
   if (isMyDecision && turnPhase === 'move') {

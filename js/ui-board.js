@@ -20,7 +20,7 @@ import {
   getRollStakes,
   isHomeUnlocked,
   isTokenShielded,
-} from './ludo-engine.js?v=20261224a';
+} from './ludo-engine.js?v=20261224b';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 

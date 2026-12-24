@@ -39,7 +39,7 @@ Covers `js/app.js` (`3668` lines), `js/free4talk.js` (`338` lines), and `js/soun
 | Acting host -> Owner | `HOST_HANDBACK` | TCP | `{ state, history, rushLeftMs }` after the host returns; see Host returns below |
 | Guest -> Owner | `REMATCH` | TCP | Finished only; `{ ready }` from a seated player |
 | Owner -> Guest | `REMATCH_STATUS` | TCP | `{ ready: Color[] }` |
-| Owner -> Guest | `ROLL_START` | TCP | `{ suspense }` triggers immediate guest roll shake + `startGuestRollRecovery` (3500ms) |
+| Owner -> Guest | `ROLL_START` | TCP | `{ suspense, rollCount, preview }` animates the saved public roll in parallel with the host. Only `STATE_SYNC` unlocks play. Guests also support older hosts sending suspense alone and request recovery after 3500ms. |
 | Both (relayed) | `REACTION` | UDP | `{ reactionId, color? }`; `REACTION_LABELS`: `nice`, `oops`, `revenge`, `clutch`; 1500ms peer rate limit |
 
 ## 3. Sync, Reconnect, Presence & Turn Automation
@@ -54,7 +54,7 @@ Covers `js/app.js` (`3668` lines), `js/free4talk.js` (`338` lines), and `js/soun
 - **Relaxed turns** (`turnTimerSec: 0`) last `RELAXED_TURN_SEC`, and one missed turn makes a player removable.
 - **2v2**: a bot covers for a player who leaves while their teammate is playing (`coverForTeammate`).
 - **Host snapshot (`L457-521`)**: active match state and `turnClock` are saved to `royal_ludo_host_snapshot` (20 minute TTL). Roll results are saved before the die animation, so refreshing cannot re-roll. After a refresh the host's own clock continues; a guest's turn gets fresh time.
-- **Guest sync queue (`handleGuestMessage`, `applyGuestStateSync`)**: duplicates of `seq` + `phase` are dropped unless `forceSync` or a new `sessionId`. Rolls and moves animate in order; seat-only changes do not replay the last roll.
+- **Guest sync queue (`handleGuestMessage`, `applyGuestStateSync`)**: duplicates of `seq` + `phase` are dropped unless `forceSync` or a new `sessionId`. Rolls and moves animate in order. When several turns queue up, guests skip obsolete turns from the same match. Repeated move and die-choice taps are ignored while awaiting a reply. Seat-only changes do not replay the last roll.
 - **Lobby auto-seating**: arriving participants fill `['ruby', 'saffron', 'emerald', 'sapphire']` unless seats are locked or they left a seat on purpose (`declinedAutoSeatIds`).
 - **Network/tab recovery**: `offline`/`online` and `visibilitychange` trigger a forced broadcast (host) or a resync request with retries (guest).
 - **Rematch (`renderRematch`)**: guests press `Play again` to say they are in; the host sees how many are ready and starts the match.
