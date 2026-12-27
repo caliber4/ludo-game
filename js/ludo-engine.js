@@ -2637,6 +2637,54 @@ export function finishAfterWinner(state) {
   return { state: next, error: null, event };
 }
 
+/**
+ * Ends a match when remaining unfinished players are offline (leaving 0 or 1 active).
+ * Finished players keep their rank, active unfinished players rank ahead of away ones,
+ * and ties within each group break by race progress (or Rush score in Rush format).
+ */
+export function finishInactiveMatch(state) {
+  if (!state || state.phase !== 'playing' || state.rules?.teamMode) {
+    return { state, error: 'Cannot finish match for inactivity.', event: null };
+  }
+  const next = cloneState(state);
+  ensureExtendedState(next);
+  const unfinished = next.turnOrder.filter((c) => !next.rankings.includes(c));
+  const activeUnfinished = unfinished.filter((c) => !next.seats[c]?.away);
+  if (activeUnfinished.length > 1 || (next.rankings.length === 0 && activeUnfinished.length > 0)) {
+    return { state, error: 'Active players remain.', event: null };
+  }
+  if (next.rules.matchFormat === 'rush') {
+    next.rankings = rankRushByScore(next);
+  } else {
+    const byProgress = (a, b) => getPlayerProgress(next, b) - getPlayerProgress(next, a);
+    const online = activeUnfinished.sort(byProgress);
+    const away = unfinished.filter((c) => next.seats[c]?.away).sort(byProgress);
+    next.rankings = [...next.rankings, ...online, ...away];
+  }
+  next.phase = 'finished';
+  next.turnPhase = 'roll';
+  next.dice = null;
+  next.pendingChoice = null;
+  const winnerColor = next.rankings[0];
+  const winner = (next.seats[winnerColor]?.label && next.seats[winnerColor].label.trim()) || COLOR_META[winnerColor].name;
+  const event = {
+    type: 'match_finished',
+    color: winnerColor,
+    rankings: next.rankings,
+    reason: 'inactive',
+    message:
+      activeUnfinished.length === 0
+        ? `${winner} wins. Remaining players went offline.`
+        : state.rankings.length > 0
+          ? `${winner} wins. Remaining player went offline, so the match ended.`
+          : `${winner} wins. Opponent went offline.`,
+  };
+  next.telemetry.stakes = getRollStakes(next, winnerColor);
+  next.lastEvent = event;
+  next.seq += 1;
+  return { state: next, error: null, event };
+}
+
 export function finishRushMatch(state) {
   if (!state || state.phase !== 'playing') {
     return { state, error: 'Match is not active.', event: null };

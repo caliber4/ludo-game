@@ -20,7 +20,7 @@ import {
   startGame,
   resetToLobby,
   finishRushMatch,
-  finishAfterWinner,
+  finishInactiveMatch,
   getLegalMoves,
   getMoveLegs,
   getFormatTokenCount,
@@ -38,11 +38,11 @@ import {
   shouldBotUseCharge,
   MAX_CHARGE,
   activeSeatColors,
-} from './ludo-engine.js?v=20261226c';
-import { createBoardRenderer } from './ui-board.js?v=20261226c';
-import { createFree4TalkBridge, ROLE, DISPLAY_MODE } from './free4talk.js?v=20261226c';
-import { createSoundEngine } from './sound.js?v=20261226c';
-import { createDiceRenderer } from './dice-canvas.js?v=20261226c';
+} from './ludo-engine.js?v=20261227a';
+import { createBoardRenderer } from './ui-board.js?v=20261227a';
+import { createFree4TalkBridge, ROLE, DISPLAY_MODE } from './free4talk.js?v=20261227a';
+import { createSoundEngine } from './sound.js?v=20261227a';
+import { createDiceRenderer } from './dice-canvas.js?v=20261227a';
 
 const STORAGE_THEME = 'royal_ludo_theme';
 const STORAGE_MUTED = 'royal_ludo_muted';
@@ -1813,6 +1813,16 @@ function resetMatchSeatFlags() {
 function executeSkip(color) {
   if (!isAuthority() || app.rollingAnim || board.isAnimating()) return;
   if (app.state.currentColor !== color || !app.state.seats[color]?.away) return;
+  const activeUnfinished = app.state.turnOrder.filter(
+    (c) => !app.state.rankings.includes(c) && !app.state.seats[c]?.away
+  );
+  if (
+    !app.state.rules?.teamMode &&
+    (activeUnfinished.length === 0 || (app.state.rankings.length > 0 && activeUnfinished.length <= 1))
+  ) {
+    finishForInactivity();
+    return;
+  }
   clearTimers();
   const res = skipTurn(app.state);
   if (res.error) return;
@@ -2988,37 +2998,28 @@ async function executeMove(tokenIndex) {
   renderAll();
   scheduleAutomation();
   broadcastTurnTimer();
-  if (ev?.type === 'player_finished') offerEarlyFinish();
-  else if (ev?.type === 'match_finished') showNotice(''); // The offer to finish early is over
+  if (ev?.type === 'match_finished') showNotice('');
   flushDeferredOwnerAction();
 }
 
-/** Host: once someone has won, the rest can play for places or stop there. */
-function offerEarlyFinish() {
-  if (finishAfterWinner(app.state).error) return;
-  showNotice(`${getSeatName(app.state.rankings[0])} wins. Play on for the other places, or finish now.`, {
-    tone: 'info',
-    actionLabel: 'Finish now',
-    onAction: finishNow,
-  });
-}
-
-function finishNow() {
-  if (!isAuthority()) return;
+/** Ends the match when remaining unfinished players stay offline past the reconnect grace period. */
+function finishForInactivity() {
+  if (!isAuthority() || app.state.phase !== 'playing') return;
   if (app.rollingAnim || board.isAnimating()) {
-    enqueueDeferredOwnerAction(finishNow);
+    enqueueDeferredOwnerAction(finishForInactivity);
     return;
   }
-  const res = finishAfterWinner(app.state);
+  const res = finishInactiveMatch(app.state);
   if (res.error) return;
   clearTimers();
   app.state = res.state;
   app.displayDice = 0;
+  showNotice('');
   pushLog(res.event.message);
   announce(res.event.message);
   sound.playVictory();
   renderAll();
-  broadcastState();
+  broadcastState({ forceSync: true });
 }
 
 /** Host only: picks a Focus Roll number after a pause long enough to read both. */
@@ -3044,7 +3045,20 @@ function scheduleAutomation() {
   if (seat.away) {
     const color = app.state.currentColor;
     const someoneCanPlay = app.state.turnOrder.some((c) => !app.state.rankings.includes(c) && !app.state.seats[c].away);
-    if (!someoneCanPlay) return; // Wait here instead of skipping in circles.
+    if (!someoneCanPlay) {
+      if (!app.state.rules?.teamMode) {
+        const awayUnfinished = app.state.turnOrder.filter(
+          (c) => !app.state.rankings.includes(c) && app.state.seats[c]?.away
+        );
+        const deadline = awayUnfinished.reduce(
+          (max, c) => Math.max(max, app.awayUntil[c] || 0),
+          Date.now()
+        );
+        const waitMs = Math.max(SKIP_DELAY_MS, deadline - Date.now());
+        app.botTimer = window.setTimeout(() => finishForInactivity(), waitMs);
+      }
+      return;
+    }
     const limitMs = turnLimitMs();
     if (resolveTurnDeadline(color, limitMs) - Date.now() <= SKIP_DELAY_MS) {
       app.botTimer = window.setTimeout(() => executeSkip(color), SKIP_DELAY_MS);

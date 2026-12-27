@@ -401,17 +401,33 @@ test('2v2: a removed player cannot take the seat straight back', async () => {
   assert.equal(app.sync().state.seats.emerald.type, 'bot');
 });
 
-test('After first place, the host can finish the match without playing out the rest', async () => {
+test('After first place, no Finish now banner appears and an offline player auto-ends the match after grace', async () => {
   const seats = { ruby: 'host', emerald: 'bo', saffron: 'cy' };
   const state = midMatch({ seats, tokens: { ruby: [F, F, F, 55], emerald: [5, -1, -1, -1], saffron: [40, -1, -1, -1] } });
   const app = await resume(applyRoll(state, 1).state, ['host', 'bo', 'cy']);
   await advance(6_000);
   assert.deepEqual(app.sync().state.rankings, ['ruby']);
   assert.equal(app.sync().state.phase, 'playing', 'the others can still play for places');
-  assert.equal(app.$('notice-banner').hidden, false);
-  app.click('notice-action');
+  assert.doesNotMatch(app.$('notice-text').textContent || '', /Play on for the other places|finish now/i);
+
+  app.people('host', 'cy');
+  await advance(25_000);
   assert.equal(app.sync().state.phase, 'finished');
   assert.deepEqual(app.sync().state.rankings, ['ruby', 'saffron', 'emerald']);
+});
+
+test('If all remaining unfinished players go offline, the match auto-ends after grace', async () => {
+  const seats = { ruby: 'host', emerald: 'bo', saffron: 'cy' };
+  const state = midMatch({ seats, tokens: { ruby: [F, F, F, 55], emerald: [5, -1, -1, -1], saffron: [40, -1, -1, -1] } });
+  const app = await resume(applyRoll(state, 1).state, ['host', 'bo', 'cy']);
+  await advance(6_000);
+  assert.deepEqual(app.sync().state.rankings, ['ruby']);
+  app.people('host');
+  await advance(19_000);
+  assert.equal(app.$('victory-dialog').open, false, 'grace period still lets players return');
+  await advance(5_000);
+  assert.equal(app.$('victory-dialog').open, true, 'match auto-ended once everyone unfinished stayed offline');
+  assert.equal(app.$('victory-title').textContent, 'Red wins');
 });
 
 test('When the host leaves, the next player runs the match after 20 seconds', async () => {
