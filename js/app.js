@@ -38,11 +38,11 @@ import {
   shouldBotUseCharge,
   MAX_CHARGE,
   activeSeatColors,
-} from './ludo-engine.js?v=20261224b';
-import { createBoardRenderer } from './ui-board.js?v=20261224b';
-import { createFree4TalkBridge, ROLE, DISPLAY_MODE } from './free4talk.js?v=20261224b';
-import { createSoundEngine } from './sound.js?v=20261224b';
-import { createDiceRenderer } from './dice-canvas.js?v=20261224b';
+} from './ludo-engine.js?v=20261226c';
+import { createBoardRenderer } from './ui-board.js?v=20261226c';
+import { createFree4TalkBridge, ROLE, DISPLAY_MODE } from './free4talk.js?v=20261226c';
+import { createSoundEngine } from './sound.js?v=20261226c';
+import { createDiceRenderer } from './dice-canvas.js?v=20261226c';
 
 const STORAGE_THEME = 'royal_ludo_theme';
 const STORAGE_MUTED = 'royal_ludo_muted';
@@ -159,6 +159,7 @@ const SUPPORTER_STAR_SVG = `<svg viewBox="0 0 24 24" fill="currentColor" aria-hi
 // Players who helped improve Ludo Pro with bug reports and feedback.
 // Optional `note` property can be added per supporter later if needed.
 const SUPPORTERS = [
+  { name: 'Passenger', color: 'saffron', featured: true, note: 'Top supporter' },
   { name: 'Vector', color: 'ruby' },
   { name: 'Evolet', color: 'emerald' },
   { name: 'Virtuoso', color: 'saffron' },
@@ -428,8 +429,16 @@ const app = {
   lastInputWasKey: false,
   restoreRollFocus: false,
   lastTickSec: -1,
+  turnTimerLastScale: '',
+  turnTimerLastTier: '',
   rushTimerInterval: null,
   rushEndsAt: 0,
+  rushLastSec: -1,
+  rushLastDouble: false,
+  rushLastRoundText: false,
+  rushLastUrgent: null,
+  minLastColor: '',
+  minLastDie: -1,
   rollingAnim: false,
   diceRollToken: 0,
   moveAnimToken: 0,
@@ -587,12 +596,12 @@ function renderSupportersList() {
   SUPPORTERS.forEach((supporter, index) => {
     const color = supporter.color || COLORS[index % COLORS.length];
     const item = document.createElement('li');
-    item.className = `supporter-card supporter-card--${color}`;
+    item.className = `supporter-card supporter-card--${color}${supporter.featured ? ' supporter-card--featured' : ''}`;
 
     const badge = document.createElement('span');
     badge.className = 'supporter-badge';
     badge.setAttribute('aria-hidden', 'true');
-    badge.innerHTML = SUPPORTER_STAR_SVG;
+    badge.innerHTML = supporter.featured ? CROWN_SVG : SUPPORTER_STAR_SVG;
 
     const meta = document.createElement('span');
     meta.className = 'supporter-meta';
@@ -787,6 +796,8 @@ function stopTurnTimer() {
   app.turnDeadline = 0;
   app.turnDurationMs = 0;
   app.lastTickSec = -1;
+  app.turnTimerLastScale = '';
+  app.turnTimerLastTier = '';
   dom.turnTimer.hidden = true;
   dom.turnTimer.classList.remove('is-warning', 'is-urgent');
   renderTurnReminders();
@@ -815,46 +826,68 @@ function renderTurnReminders() {
 
 function updateTurnTimerBar() {
   if (!app.turnDeadline || !app.turnDurationMs) {
-    dom.turnTimer.hidden = true;
-    dom.boardMount?.classList?.remove('is-time-low');
-    for (const ref of cornerPodRefs.values()) {
-      ref.timerTrack.hidden = true;
-      ref.timerTrack.classList.remove('is-warning', 'is-urgent');
-      ref.pod.classList.remove('is-time-low');
+    if (app.turnTimerLastTier !== 'off') {
+      app.turnTimerLastTier = 'off';
+      app.turnTimerLastScale = '';
+      dom.turnTimer.hidden = true;
+      dom.boardMount?.classList?.remove('is-time-low');
+      for (const ref of cornerPodRefs.values()) {
+        ref.timerTrack.hidden = true;
+        ref.timerTrack.classList.remove('is-warning', 'is-urgent');
+        ref.pod.classList.remove('is-time-low');
+      }
     }
     return;
   }
   const remainMs = Math.max(0, app.turnDeadline - Date.now());
   const remainSec = Math.ceil(remainMs / 1000);
   const pct = Math.max(0, Math.min(100, (remainMs / app.turnDurationMs) * 100));
-  const scaleStr = `scaleX(${(pct / 100).toFixed(4)})`;
+  const scaleStr = `scaleX(${(pct / 100).toFixed(3)})`;
   const isWarn = remainSec <= 6 && remainSec > 3;
   const isUrgent = remainSec <= 3;
   const isLowTime = remainSec > 0 && remainSec <= 5;
-
-  dom.turnTimer.hidden = false;
-  dom.turnTimerVal.textContent = `${remainSec}s`;
-  dom.turnTimerFill.style.transform = scaleStr;
-  dom.turnTimer.classList.toggle('is-warning', isWarn);
-  dom.turnTimer.classList.toggle('is-urgent', isUrgent);
   const activeColor = app.state.phase === 'playing' ? app.state.currentColor : null;
-  dom.boardMount?.classList?.toggle('is-time-low', Boolean(activeColor && isLowTime));
-  for (const [color, ref] of cornerPodRefs.entries()) {
-    const show = color === activeColor;
-    ref.timerTrack.hidden = !show;
-    ref.pod.classList.toggle('is-time-low', show && isLowTime);
-    if (show) {
-      ref.timerFill.style.transform = scaleStr;
-      ref.timerTrack.classList.toggle('is-warning', isWarn);
-      ref.timerTrack.classList.toggle('is-urgent', isUrgent);
-      ref.timerSec.textContent = `${remainSec}s`;
-    } else {
-      ref.timerTrack.classList.remove('is-warning', 'is-urgent');
+  const isPodsMode = app.state.phase === 'playing' && !(app.mode === 'f4t' && app.ownerMissing);
+  const tierKey = `${activeColor || ''}:${isWarn ? 1 : 0}:${isUrgent ? 1 : 0}:${isLowTime ? 1 : 0}`;
+  const tierChanged = tierKey !== app.turnTimerLastTier;
+  const secChanged = app.turnTimerVal !== remainSec;
+  const scaleChanged = scaleStr !== app.turnTimerLastScale;
+
+  if (tierChanged) {
+    app.turnTimerLastTier = tierKey;
+    dom.turnTimer.hidden = false;
+    dom.turnTimer.classList.toggle('is-warning', isWarn);
+    dom.turnTimer.classList.toggle('is-urgent', isUrgent);
+    dom.boardMount?.classList?.toggle('is-time-low', Boolean(activeColor && isLowTime));
+    for (const [color, ref] of cornerPodRefs.entries()) {
+      const show = color === activeColor;
+      ref.timerTrack.hidden = !show;
+      ref.pod.classList.toggle('is-time-low', show && isLowTime);
+      ref.timerTrack.classList.toggle('is-warning', show && isWarn);
+      ref.timerTrack.classList.toggle('is-urgent', show && isUrgent);
     }
   }
-  if (app.turnTimerVal !== remainSec) {
+  if (secChanged) {
     app.turnTimerVal = remainSec;
+    dom.turnTimerVal.textContent = `${remainSec}s`;
+    if (activeColor) {
+      const activeRef = cornerPodRefs.get(activeColor);
+      if (activeRef) activeRef.timerSec.textContent = `${remainSec}s`;
+    }
     renderTurnReminders();
+  } else if (tierChanged && activeColor) {
+    const activeRef = cornerPodRefs.get(activeColor);
+    if (activeRef) activeRef.timerSec.textContent = `${remainSec}s`;
+  }
+  if (scaleChanged || tierChanged) {
+    app.turnTimerLastScale = scaleStr;
+    if (!isPodsMode) {
+      dom.turnTimerFill.style.transform = scaleStr;
+    }
+    if (activeColor) {
+      const activeRef = cornerPodRefs.get(activeColor);
+      if (activeRef) activeRef.timerFill.style.transform = scaleStr;
+    }
   }
 
   if (remainSec > 0 && remainSec <= 5 && remainSec !== app.lastTickSec) {
@@ -985,7 +1018,7 @@ function startTurnTimer(syncedDeadlineMs = 0) {
   app.turnDurationMs = seat.away ? RECONNECT_GRACE_MS : Math.max(limitMs, 1);
   app.turnTimerVal = null;
   dom.turnTimerLabel.textContent = seat.away ? 'Reconnecting' : 'Time left';
-  app.turnTimerInterval = window.setInterval(updateTurnTimerBar, 150);
+  app.turnTimerInterval = window.setInterval(updateTurnTimerBar, 200);
   updateTurnTimerBar();
 }
 
@@ -1174,6 +1207,10 @@ function stopRushTimer() {
   }
   app.rushEndsAt = 0;
   app.rushTickAt = 0;
+  app.rushLastSec = -1;
+  app.rushLastDouble = false;
+  app.rushLastRoundText = false;
+  app.rushLastUrgent = null;
   dom.rushClock.hidden = true;
   dom.rushClock.classList.remove('is-urgent');
 }
@@ -1195,14 +1232,32 @@ function updateRushClockDisplay() {
   app.rushTickAt = now;
   const remainMs = Math.max(0, app.rushEndsAt - now);
   const remainSec = Math.ceil(remainMs / 1000);
-  const mins = Math.floor(remainSec / 60);
-  const secs = remainSec % 60;
+  const isDouble = Boolean(app.state.rushDoublePoints);
+  const isLastRound = Boolean(app.state.rushLastRound);
+  const isUrgent = remainSec <= 60;
   dom.rushClock.hidden = false;
-  dom.rushClockVal.textContent = app.state.rushDoublePoints
-    ? `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')} 2x`
-    : `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
-  if (app.state.rushLastRound) dom.rushClockVal.textContent = 'Last round';
-  dom.rushClock.classList.toggle('is-urgent', remainSec <= 60);
+  if (
+    remainSec !== app.rushLastSec ||
+    isDouble !== app.rushLastDouble ||
+    isLastRound !== app.rushLastRoundText
+  ) {
+    app.rushLastSec = remainSec;
+    app.rushLastDouble = isDouble;
+    app.rushLastRoundText = isLastRound;
+    if (isLastRound) {
+      dom.rushClockVal.textContent = 'Last round';
+    } else {
+      const mins = Math.floor(remainSec / 60);
+      const secs = remainSec % 60;
+      dom.rushClockVal.textContent = isDouble
+        ? `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')} 2x`
+        : `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+    }
+  }
+  if (isUrgent !== app.rushLastUrgent) {
+    app.rushLastUrgent = isUrgent;
+    dom.rushClock.classList.toggle('is-urgent', isUrgent);
+  }
 
   if (remainSec <= 60 && remainMs > 0 && isAuthority() && !app.state.rushDoublePoints) {
     app.state.rushDoublePoints = true;
@@ -1317,7 +1372,8 @@ function broadcastTurnTimer() {
 }
 
 function getProfileElement(type, id, styleKey) {
-  const cacheKey = `${type}:${id}:${app.theme}:${styleKey}`;
+  const isMine = type === 'name' && app.mode === 'f4t' && Boolean(app.me?.id) && id === app.me.id;
+  const cacheKey = `${type}:${id}:${app.theme}:${styleKey}${isMine ? ':mine' : ''}`;
   if (iframeCache.has(cacheKey)) {
     return iframeCache.get(cacheKey);
   }
@@ -1325,11 +1381,15 @@ function getProfileElement(type, id, styleKey) {
   const isCorner = styleKey === 'corner' || isCornerActive;
   const isPod = styleKey === 'pod';
   const isTurn = styleKey === 'turn';
-  const color = isCorner
-    ? '#FFFFFF'
-    : app.theme === 'dark'
-      ? '#F5F2F0'
-      : '#16202E';
+  const color = isMine
+    ? isCorner || app.theme === 'dark'
+      ? '#5CE1E6'
+      : '#0A6E75'
+    : isCorner
+      ? '#FFFFFF'
+      : app.theme === 'dark'
+        ? '#F5F2F0'
+        : '#16202E';
   const isVictory = styleKey === 'victory';
   const isWaiting = styleKey === 'waiting';
   const avatarPx = isVictory ? '80px' : isPod ? '44px' : isWaiting ? '24px' : '28px';
@@ -1338,7 +1398,7 @@ function getProfileElement(type, id, styleKey) {
       ? bridge.createClientIframe('avatar', id, { width: avatarPx, height: avatarPx })
       : bridge.createClientIframe('name', id, {
           fontSize: isTurn ? '18px' : isCorner || isPod ? '13px' : isWaiting ? '12px' : '13px',
-          fontWeight: isCorner ? '800' : isTurn || isPod ? '700' : '600',
+          fontWeight: isCorner || isMine ? '800' : isTurn || isPod ? '700' : '600',
           color,
           lineHeight: isTurn ? '24px' : isCorner || isPod ? '18px' : isWaiting ? '16px' : '20px',
           whiteSpace: 'nowrap',
@@ -1487,8 +1547,7 @@ function getCornerSeatLabelNode(color) {
   const seat = app.state.seats[color];
   if (!seat || seat.type !== 'human' || app.mode !== 'f4t' || !seat.ownerId) return null;
   if (sanitizeSeatLabel(seat.label)) return null;
-  const isCurrent = app.state.phase === 'playing' && app.state.currentColor === color;
-  return getProfileElement('name', seat.ownerId, isCurrent ? 'corner-active' : 'corner');
+  return getProfileElement('name', seat.ownerId, 'corner');
 }
 
 function isSeatChampion(color) {
@@ -1511,6 +1570,10 @@ const board = createBoardRenderer(
     getSeatLabel: shortCornerSeatLabel,
     getSeatLabelNode: getCornerSeatLabelNode,
     getCornerCrownSvg: (color) => (isSeatChampion(color) ? CROWN_SVG : ''),
+    isSeatMine: (color) => {
+      const seat = app.state.seats[color];
+      return Boolean(app.mode === 'f4t' && app.me?.id && seat?.type === 'human' && seat.ownerId === app.me.id);
+    },
   }
 );
 
@@ -1664,6 +1727,8 @@ function syncF4tPresenceAndSeats() {
         return;
       }
     }
+    const prevPresentIds = app.lastPresentIds;
+    const newIds = [...presentIds].filter((id) => !prevPresentIds.has(id));
     app.lastPresentIds = new Set(presentIds);
     if (changed) {
       app.state.seq += 1;
@@ -1671,8 +1736,10 @@ function syncF4tPresenceAndSeats() {
         pushLog('A player left. Their seat is open.');
       }
       if (app.state.phase === 'playing') scheduleAutomation();
+      broadcastState();
+    } else if (newIds.length > 0) {
+      broadcastState({ targetIds: newIds });
     }
-    broadcastState();
     if (rejoinedIds.length > 0) {
       broadcastState({ forceSync: true, targetIds: rejoinedIds });
     }
@@ -1902,9 +1969,15 @@ const bridge = createFree4TalkBridge({
         app.aloneSince = 0;
       }
     }
+    const prevKey = app.participants.map((p) => `${p.id}:${p.role}`).join('|');
+    const wasReceived = app.participantsReceived;
     app.rawParticipants = Array.isArray(list) ? list : [];
     app.participantsReceived = true;
     syncNormalizedParticipants();
+    const nextKey = app.participants.map((p) => `${p.id}:${p.role}`).join('|');
+    if (wasReceived && prevKey === nextKey) {
+      return;
+    }
     syncF4tPresenceAndSeats();
     renderAll();
   },
@@ -3549,10 +3622,11 @@ function renderTurnCard() {
   dom.turnEmblem.innerHTML = renderShapeSvg(meta.shape);
 
   const seatLabel = sanitizeSeatLabel(seat?.label);
+  const isPodsMode = app.state.phase === 'playing' && !(app.mode === 'f4t' && app.ownerMissing);
   const useTurnProfile =
-    !isFinished && app.mode === 'f4t' && seat?.type === 'human' && seat.ownerId && !seatLabel;
+    !isFinished && !isPodsMode && app.mode === 'f4t' && seat?.type === 'human' && seat.ownerId && !seatLabel;
   if (dom.turnAvatar) {
-    const showAvatar = !isFinished && app.mode === 'f4t' && seat?.type === 'human' && seat.ownerId;
+    const showAvatar = !isFinished && !isPodsMode && app.mode === 'f4t' && seat?.type === 'human' && seat.ownerId;
     dom.turnAvatar.hidden = !showAvatar;
     if (showAvatar) {
       const avKey = `av:${seat.ownerId}:${app.theme}`;
@@ -3582,8 +3656,9 @@ function renderTurnCard() {
   const turnKey = isFinished
     ? `fin:${app.state.seq}:${formatWinnerHeading(app.state)}`
     : useTurnProfile
-      ? `p:${seat.ownerId}:${app.theme}`
-      : `t:${seatLabel || getSeatName(color)}`;
+      ? `p:${seat.ownerId}:${app.theme}${myTurn ? ':me' : ''}`
+      : `t:${seatLabel || getSeatName(color)}${myTurn ? ':me' : ''}`;
+  dom.turnPlayer.classList.toggle('is-mine', !isFinished && myTurn);
   if (dom.turnPlayer.dataset?.key !== turnKey) {
     if (dom.turnPlayer.dataset) dom.turnPlayer.dataset.key = turnKey;
     if (useTurnProfile) {
@@ -4297,7 +4372,8 @@ function renderPlayersList() {
     const isChamp = isSeatChampion(color);
     const champStreak = isChamp ? app.champion.streak || 1 : 0;
     const seatLabel = sanitizeSeatLabel(seat.label);
-    const identityKey = `${seat.type}:${seat.ownerId || ''}:${seat.replacedOwnerId || ''}:${seat.botStyle || ''}:${seatLabel}:${app.mode}:${app.theme}:${isOffline ? 1 : 0}:${showBotBtn ? 1 : 0}:${showHandToBot ? 1 : 0}:${canReclaim ? 1 : 0}:${canTakeOver ? 1 : 0}:${showRemoveBtn ? 1 : 0}:${showLeaveBtn ? 1 : 0}:${isChamp ? champStreak : 0}`;
+    const showProfiles = !dom.playersPanel?.hidden;
+    const identityKey = `${showProfiles ? 1 : 0}:${seat.type}:${seat.ownerId || ''}:${seat.replacedOwnerId || ''}:${seat.botStyle || ''}:${seatLabel}:${app.mode}:${app.theme}:${isMe ? 1 : 0}:${isOffline ? 1 : 0}:${showBotBtn ? 1 : 0}:${showHandToBot ? 1 : 0}:${canReclaim ? 1 : 0}:${canTakeOver ? 1 : 0}:${showRemoveBtn ? 1 : 0}:${showLeaveBtn ? 1 : 0}:${isChamp ? champStreak : 0}`;
 
     let li = existing.get(color);
     if (!li || li.dataset.identity !== identityKey) {
@@ -4312,7 +4388,7 @@ function renderPlayersList() {
       emblem.innerHTML = renderShapeSvg(meta.shape);
       li.appendChild(emblem);
 
-      if (seat.type === 'human' && app.mode === 'f4t' && seat.ownerId) {
+      if (showProfiles && seat.type === 'human' && app.mode === 'f4t' && seat.ownerId) {
         const wrap = document.createElement('span');
         wrap.className = 'player-avatar-wrap';
         const av = document.createElement('span');
@@ -4334,7 +4410,7 @@ function renderPlayersList() {
       const nameRow = document.createElement('div');
       nameRow.className = 'player-name-row';
 
-      if (seat.type === 'human' && app.mode === 'f4t' && seat.ownerId && !seatLabel) {
+      if (showProfiles && seat.type === 'human' && app.mode === 'f4t' && seat.ownerId && !seatLabel) {
         const nm = document.createElement('span');
         nm.className = 'player-name-slot';
         nm.appendChild(getProfileElement('name', seat.ownerId, 'score'));
@@ -4344,6 +4420,13 @@ function renderPlayersList() {
         nm.className = 'player-label';
         nm.textContent = seatDisplayName(color);
         nameRow.appendChild(nm);
+      }
+
+      if (isMe) {
+        const youPill = document.createElement('span');
+        youPill.className = 'player-you-pill';
+        youPill.textContent = 'You';
+        nameRow.appendChild(youPill);
       }
 
       if (isChamp && champStreak >= 2) {
@@ -4471,10 +4554,10 @@ function renderPlayersList() {
       }
     }
 
-    li.className = `player-item player-item--${color}${isCurrent ? ' is-active' : ''}`;
+    li.className = `player-item player-item--${color}${isCurrent ? ' is-active' : ''}${isMe ? ' is-mine' : ''}`;
     const tag = li.querySelector('.player-role-tag');
     if (tag) {
-      tag.textContent = isCurrent ? 'Turn' : rankIdx !== -1 ? finishedLabel(rankIdx) : isMe ? 'You' : '';
+      tag.textContent = isCurrent ? 'Turn' : rankIdx !== -1 ? finishedLabel(rankIdx) : '';
       tag.hidden = tag.textContent === '';
     }
     const prog = li.querySelector?.('.player-progress');
@@ -4536,6 +4619,7 @@ function renderRoomRoster() {
       .map((seat) => seat.ownerId)
   );
 
+  const showProfiles = Boolean(dom.settingsDialog?.open);
   for (const p of app.participants) {
     const statusLabel = isMatchActive
       ? seatedIds.has(p.id)
@@ -4545,37 +4629,48 @@ function renderRoomRoster() {
         ? 'Host'
         : 'Guest';
     const roleLabel = p.role === ROLE.OWNER && isMatchActive ? `Host · ${statusLabel}` : statusLabel;
-    const identityKey = `${p.id}:${roleLabel}:${app.theme}`;
+    const isMe = app.mode === 'f4t' && Boolean(app.me?.id) && p.id === app.me.id;
+    const identityKey = `${showProfiles ? 1 : 0}:${p.id}:${roleLabel}:${app.theme}:${isMe ? 1 : 0}`;
     let li = existing.get(p.id);
     if (!li || li.dataset.identity !== identityKey) {
       if (li) li.remove();
       li = document.createElement('li');
-      li.className = 'roster-item';
+      li.className = `roster-item${isMe ? ' is-mine' : ''}`;
       li.dataset.pid = p.id;
       li.dataset.identity = identityKey;
       const av = document.createElement('span');
       av.className = 'player-avatar-slot';
-      av.appendChild(getProfileElement('avatar', p.id, 'roster'));
+      if (showProfiles) av.appendChild(getProfileElement('avatar', p.id, 'roster'));
       const nm = document.createElement('span');
       nm.className = 'player-name-slot';
-      nm.appendChild(getProfileElement('name', p.id, 'roster'));
+      if (showProfiles) nm.appendChild(getProfileElement('name', p.id, 'roster'));
       const roleTag = document.createElement('span');
       roleTag.className = 'player-role-tag';
       roleTag.textContent = roleLabel;
       li.appendChild(av);
       li.appendChild(nm);
       li.appendChild(roleTag);
+      if (isMe) {
+        const youPill = document.createElement('span');
+        youPill.className = 'player-you-pill';
+        youPill.textContent = 'You';
+        li.appendChild(youPill);
+      }
       dom.roomRosterList.appendChild(li);
     }
   }
 }
 
 function renderMoveLog() {
+  const len = app.moveHistory.length;
+  const logKey = `${len}:${app.moveHistory[0] || ''}:${app.moveHistory[len - 1] || ''}`;
+  if (dom.moveLog.dataset?.key === logKey) return;
+  if (dom.moveLog.dataset) dom.moveLog.dataset.key = logKey;
   dom.moveLog.innerHTML = '';
   if (dom.moveLogCount) {
-    dom.moveLogCount.textContent = String(app.moveHistory.length);
+    dom.moveLogCount.textContent = String(len);
   }
-  if (app.moveHistory.length === 0) {
+  if (len === 0) {
     const li = document.createElement('li');
     li.textContent = 'No moves yet. Roll the die to begin.';
     dom.moveLog.appendChild(li);
@@ -4639,8 +4734,9 @@ function renderVictoryDialog() {
   app.state.rankings.forEach((color, idx) => {
     const meta = COLOR_META[color];
     const seat = app.state.seats[color];
+    const isMe = app.mode === 'f4t' && Boolean(app.me?.id) && seat?.type === 'human' && seat.ownerId === app.me.id;
     const li = document.createElement('li');
-    li.className = `standing-row${idx === 0 ? ' is-winner' : ''}`;
+    li.className = `standing-row${idx === 0 ? ' is-winner' : ''}${isMe ? ' is-mine' : ''}`;
 
     const rank = document.createElement('span');
     rank.className = 'standing-rank';
@@ -4666,6 +4762,12 @@ function renderVictoryDialog() {
       name.className = 'standing-name';
       name.textContent = seatDisplayName(color);
       li.appendChild(name);
+    }
+    if (isMe) {
+      const youPill = document.createElement('span');
+      youPill.className = 'player-you-pill';
+      youPill.textContent = 'You';
+      li.appendChild(youPill);
     }
     const caps = document.createElement('span');
     caps.className = 'standing-captures';
@@ -4723,13 +4825,17 @@ function renderRematch() {
 }
 
 function renderMinimized() {
+  if (app.displayMode !== DISPLAY_MODE.MINIMIZED) return;
   const color = app.state.currentColor;
   const meta = COLOR_META[color];
   const isPlaying = app.state.phase === 'playing';
   const mine = isPlaying && isLocalUsersTurn();
   const sec = secondsLeft();
-  dom.minEmblem.className = `seat-emblem seat-emblem--${color}`;
-  dom.minEmblem.innerHTML = renderShapeSvg(meta.shape);
+  if (app.minLastColor !== color) {
+    app.minLastColor = color;
+    dom.minEmblem.className = `seat-emblem seat-emblem--${color}`;
+    dom.minEmblem.innerHTML = renderShapeSvg(meta.shape);
+  }
   dom.minimizedView.classList.toggle('is-mine', mine);
   if (app.ownerMissing) {
     dom.minTitle.textContent = 'Waiting for the host';
@@ -4745,7 +4851,11 @@ function renderMinimized() {
         : 'Ludo Pro';
     dom.minSub.textContent = app.state.phase === 'lobby' ? 'In the lobby' : 'Sound is off while minimized';
   }
-  dom.minDie.innerHTML = renderDieSvg(app.state.dice || 0);
+  const dieVal = app.state.dice || 0;
+  if (app.minLastDie !== dieVal) {
+    app.minLastDie = dieVal;
+    dom.minDie.innerHTML = renderDieSvg(dieVal);
+  }
 }
 
 // Rolling disables the Roll button, which drops focus. Keep keyboard players in the flow:
@@ -5157,10 +5267,16 @@ dom.btnSettings.addEventListener('click', () => {
   dom.settingsNote.textContent = '';
   renderSettingsDialog();
   dom.settingsDialog.showModal();
+  renderRoomRoster();
 });
 
 dom.btnSettingsClose.addEventListener('click', () => {
   dom.settingsDialog.close();
+  renderRoomRoster();
+});
+
+dom.settingsDialog?.addEventListener('close', () => {
+  renderRoomRoster();
 });
 
 dom.setTheme.addEventListener('change', () => {
@@ -5308,7 +5424,7 @@ function renderLobbyDialogPlayers() {
     const seatLabel = sanitizeSeatLabel(seat.label);
 
     const li = document.createElement('li');
-    li.className = `lobby-dialog-row lobby-dialog-row--${color}`;
+    li.className = `lobby-dialog-row lobby-dialog-row--${color}${isMe ? ' is-mine' : ''}`;
 
     const dot = document.createElement('span');
     dot.className = `seat-emblem seat-emblem--${color}`;
@@ -5329,12 +5445,17 @@ function renderLobbyDialogPlayers() {
     } else {
       nameEl.textContent = seatLabel || (seat.type === 'bot' ? `${meta.name} bot` : getSeatName(color));
     }
+    if (isMe) {
+      const youPill = document.createElement('span');
+      youPill.className = 'player-you-pill';
+      youPill.textContent = 'You';
+      nameEl.appendChild(youPill);
+    }
     info.appendChild(nameEl);
 
     const sub = document.createElement('div');
     sub.className = 'lobby-dialog-sub';
     const statusParts = [rankIdx !== -1 ? `#${rankIdx + 1} finished` : `${homeCount}/${totalTokens} home`];
-    if (isMe) statusParts.push('You');
     if (isOffline) statusParts.push('Away');
     sub.textContent = statusParts.join(' · ');
     info.appendChild(sub);
@@ -5824,6 +5945,7 @@ for (const dlg of [dom.rulesDialog, dom.supportersDialog, dom.settingsDialog, do
     if (event.target === dlg && event.detail !== 0) {
       if (dlg === dom.transferDialog) app.pendingTransfer = null;
       dlg.close();
+      if (dlg === dom.settingsDialog) renderRoomRoster();
     }
   });
 }

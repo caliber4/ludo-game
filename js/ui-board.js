@@ -20,7 +20,7 @@ import {
   getRollStakes,
   isHomeUnlocked,
   isTokenShielded,
-} from './ludo-engine.js?v=20261224b';
+} from './ludo-engine.js?v=20261226c';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -379,6 +379,10 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
   let lastRenderedColor = null;
   let lastRenderedMoves = new Map();
   let previewedTokenKey = null;
+  let lastTokenTransforms = new Map();
+  let lastTokenStates = new Map();
+  let lastLastMoveKey = '';
+  let lastStakesKey = '';
   let animating = false;
   let animToken = 0;
   let rotation = 0;
@@ -406,11 +410,11 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
     }
   };
 
-  const setTransform = (node, x, y, sx = 0.96, sy = sx) => {
-    node.setAttribute(
-      'transform',
-      `translate(${x.toFixed(3)}, ${y.toFixed(3)}) scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`
-    );
+  const setTransform = (node, x, y, sx = 0.96, sy = sx, key = '') => {
+    const val = `translate(${x.toFixed(3)}, ${y.toFixed(3)}) scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`;
+    if (key && lastTokenTransforms.get(key) === val) return;
+    if (key) lastTokenTransforms.set(key, val);
+    node.setAttribute('transform', val);
   };
 
   const spawnRipple = (x, y, colorHex, maxR = 0.72) => {
@@ -518,6 +522,10 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
       n.classList.remove('is-legal', 'is-crowded-idle', 'is-previewed');
     }
     previewedTokenKey = null;
+    lastTokenTransforms.clear();
+    lastTokenStates.clear();
+    lastLastMoveKey = '';
+    lastStakesKey = '';
     lastRenderedMoves = new Map();
     lastRenderedColor = null;
     const frame = container.closest('.board-frame');
@@ -715,6 +723,10 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
   };
 
   const renderLastMove = (state) => {
+    const lm = state.lastMove;
+    const key = `${state.phase}:${state.currentColor}:${rotation}:${lm?.seq ?? -1}:${lm?.color || ''}:${lm?.fromPos ?? -1}:${lm?.toPos ?? -1}:${lm?.tokenIndex ?? -1}`;
+    if (key === lastLastMoveKey) return;
+    lastLastMoveKey = key;
     lastMoveLayer.innerHTML = '';
     if (state.phase === 'playing' && state.currentColor) {
       const yardCenters = {
@@ -1036,12 +1048,15 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
       const isLeft = rcx < 7.5;
       const isTop = rcy < 7.5;
       const isCurrent = state.phase === 'playing' && state.currentColor === color;
+      const isMine = callbacks.isSeatMine ? Boolean(callbacks.isSeatMine(color)) : false;
       const crownSvg = callbacks.getCornerCrownSvg ? callbacks.getCornerCrownSvg(color) : '';
       const labelText = callbacks.getSeatLabel ? callbacks.getSeatLabel(color) : COLOR_META[color].name;
-      const key = `${seat.type}:${seat.ownerId || ''}:${isCurrent ? 1 : 0}:${crownSvg ? 1 : 0}:${isLeft ? 1 : 0}:${isTop ? 1 : 0}:${labelText}`;
+      const key = `${seat.type}:${seat.ownerId || ''}:${crownSvg ? 1 : 0}:${isLeft ? 1 : 0}:${isTop ? 1 : 0}:${labelText}`;
 
       let pill = existing.get(color);
       if (pill && pill.dataset.key === key) {
+        pill.classList.toggle('is-active', isCurrent);
+        pill.classList.toggle('is-mine', isMine);
         continue;
       }
       if (pill) pill.remove();
@@ -1049,7 +1064,7 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
       pill = document.createElement('div');
       pill.dataset.color = color;
       pill.dataset.key = key;
-      pill.className = `board-corner-pill board-corner-pill--${color}${isCurrent ? ' is-active' : ''}`;
+      pill.className = `board-corner-pill board-corner-pill--${color}${isCurrent ? ' is-active' : ''}${isMine ? ' is-mine' : ''}`;
       pill.style.left = `${((isLeft ? 3.0 : 12.0) / 15) * 100}%`;
       pill.style.top = `${((isTop ? 0.48 : 14.52) / 15) * 100}%`;
 
@@ -1079,6 +1094,12 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
   };
 
   const renderStakesAndShields = (state, colorStacks = []) => {
+    const tokenKey = COLORS.map((c) => `${state.seats?.[c]?.type || ''}:${(state.tokens?.[c] || []).join(',')}`).join('|');
+    const stackKey = colorStacks.map((s) => `${s.color}:${s.pos}:${s.count}`).join(',');
+    const mysteryKey = Array.isArray(state.mysteryTiles) ? state.mysteryTiles.map((t) => t.globalIdx).join(',') : '';
+    const stakesKey = `${state.seq}:${state.phase}:${state.turnPhase}:${state.currentColor}:${rotation}:${animating ? 1 : 0}:${tokenKey}:${stackKey}:${state.bountyTarget?.globalIdx ?? ''}:${mysteryKey}:${state.rules?.blockadeEnabled ? 1 : 0}:${state.rules?.mysteryTilesEnabled ? 1 : 0}:${state.rules?.bountyEnabled ? 1 : 0}`;
+    if (stakesKey === lastStakesKey) return;
+    lastStakesKey = stakesKey;
     stakesLayer.innerHTML = '';
     if (!state || state.phase === 'lobby') return;
 
@@ -1352,27 +1373,56 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
     // Paint idle pins first and legal movable pins cleanly on top, ordered back-to-front within each group.
     entries.sort((a, b) => (a.isLegal !== b.isLegal ? (a.isLegal ? 1 : -1) : a.y - b.y));
 
+    const orderedNodes = [];
+    const hiddenNodes = [];
     for (const item of entries) {
       const node = tokenNodes.get(item.key);
       if (!node) continue;
       if (!item.activeInFormat || (!item.seatActive && state.phase !== 'lobby')) {
-        node.style.display = 'none';
-        node.classList.remove('is-legal', 'is-crowded-idle');
+        if (lastTokenStates.get(item.key) !== 'hidden') {
+          lastTokenStates.set(item.key, 'hidden');
+          node.style.display = 'none';
+          node.classList.remove('is-legal', 'is-crowded-idle');
+        }
+        hiddenNodes.push(node);
         continue;
       }
-      node.style.display = '';
-      node.classList.toggle('is-legal', item.isLegal);
-      node.classList.toggle('is-crowded-idle', item.isCrowdedIdle);
-      node.style.opacity = !item.seatActive
+      const nextOpacity = !item.seatActive
         ? '0.68'
         : item.isCrowdedIdle
           ? '0.52'
           : showLegalEmphasis && !item.isLegal
             ? '0.78'
             : '1';
+      const visKey = `${item.isLegal ? 1 : 0}:${item.isCrowdedIdle ? 1 : 0}:${nextOpacity}`;
+      if (lastTokenStates.get(item.key) !== visKey) {
+        lastTokenStates.set(item.key, visKey);
+        node.style.display = '';
+        node.classList.toggle('is-legal', item.isLegal);
+        node.classList.toggle('is-crowded-idle', item.isCrowdedIdle);
+        node.style.opacity = nextOpacity;
+      }
       if (!animating) {
-        setTransform(node, item.x, item.y, item.scale, item.scale);
-        tokensLayer.appendChild(node);
+        setTransform(node, item.x, item.y, item.scale, item.scale, item.key);
+        orderedNodes.push(node);
+      }
+    }
+    if (!animating) {
+      const desiredOrder = [...orderedNodes, ...hiddenNodes];
+      const curChildren = tokensLayer.children;
+      let orderMatches = curChildren.length === desiredOrder.length;
+      if (orderMatches) {
+        for (let i = 0; i < desiredOrder.length; i += 1) {
+          if (curChildren[i] !== desiredOrder[i]) {
+            orderMatches = false;
+            break;
+          }
+        }
+      }
+      if (!orderMatches) {
+        for (const node of desiredOrder) {
+          tokensLayer.appendChild(node);
+        }
       }
     }
 
@@ -1460,6 +1510,10 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
       n.classList.remove('is-legal', 'is-crowded-idle', 'is-previewed');
     }
     previewedTokenKey = null;
+    lastTokenTransforms.clear();
+    lastTokenStates.clear();
+    lastLastMoveKey = '';
+    lastStakesKey = '';
     lastRenderedMoves = new Map();
     lastRenderedColor = null;
     const frame = container.closest('.board-frame');
@@ -1539,6 +1593,8 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
       highlightLayer.innerHTML = '';
       previewLayer.innerHTML = '';
       stakesLayer.innerHTML = '';
+      lastStakesKey = '';
+      lastTokenTransforms.clear();
       tokensLayer.appendChild(node);
 
       const pal = PIECE_PALETTE[color];

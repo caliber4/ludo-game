@@ -27,6 +27,15 @@
   --accent-ink: #ffffff;
   --focus-ring: #0a6bb5;
 
+  /* Personal "You" highlight (bright cyan, distinct from all four seat colors) */
+  --me-solid: #0a6e75;
+  --me-border: #0e9aa4;
+  --me-tint: #dff6f7;
+  --me-on-solid: #ffffff;
+  --me-pill-bg: rgba(12, 22, 26, 0.86);
+  --me-pill-ink: #5ce1e6;
+  --me-pill-border: #5ce1e6;
+
   /* Classic vibrant Ludo colors (domain identity for seats, buttons, and pins) */
   --ruby-solid: #dc2620;
   --ruby-deep: #9b110d;
@@ -102,6 +111,14 @@
   --accent-ink: #0b1d2b;
   --focus-ring: #6ec4f5;
 
+  --me-solid: #5ce1e6;
+  --me-border: #5ce1e6;
+  --me-tint: #142f33;
+  --me-on-solid: #062126;
+  --me-pill-bg: rgba(12, 22, 26, 0.88);
+  --me-pill-ink: #5ce1e6;
+  --me-pill-border: #5ce1e6;
+
   --ruby-text: #ff8680;
   --emerald-text: #5cd98a;
   --saffron-text: #fce354;
@@ -147,6 +164,17 @@
   background: linear-gradient(180deg, #322d2f 0%, #282425 100%);
   border-color: color-mix(in srgb, var(--pod-accent) 30%, #443e40);
   box-shadow: inset 0 1px 0 rgba(255, 246, 242, 0.06), 0 6px 18px rgba(0, 0, 0, 0.34);
+}
+
+[data-theme='dark'] .corner-pod.is-mine:not(.is-active) {
+  border-color: color-mix(in srgb, var(--me-border) 72%, var(--border-subtle));
+}
+
+.corner-pod.is-mine .pod-avatar-wrap {
+  border-color: var(--me-border);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--me-border) 35%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
 
 [data-theme='dark'] .corner-pod.is-active {
@@ -670,64 +698,32 @@ select,
   }
 
   .board-token.is-legal .board-token-pin {
-    transform-box: fill-box;
-    transform-origin: 50% 88%;
-    animation: token-legal-pulse 1.1s ease-in-out infinite;
+    transform: translateY(-0.05px);
   }
 
   .legal-halo {
-    transform-box: fill-box;
-    transform-origin: center;
-    animation: legal-halo-pulse 1.1s ease-in-out infinite;
-  }
-
-  .legal-ring {
-    transform-box: fill-box;
-    transform-origin: center;
-    animation: legal-spin 7s linear infinite;
+    animation: legal-halo-pulse 1.2s ease-in-out infinite;
   }
 
   .hunter-ring,
   .prey-ring,
   .bounty-ring,
   .mystery-tile-ring {
-    transform-box: fill-box;
-    transform-origin: center;
     animation: stakes-pulse 1.5s ease-in-out infinite;
   }
 }
 
 @keyframes stakes-pulse {
-  0%, 100% { opacity: 0.65; transform: scale(0.96); }
-  50% { opacity: 1; transform: scale(1.04); }
-}
-
-@keyframes legal-spin {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
-  }
+  0%, 100% { opacity: 0.6; }
+  50% { opacity: 1; }
 }
 
 @keyframes legal-halo-pulse {
   0%, 100% {
-    transform: scale(0.95);
-    stroke-opacity: 0.84;
+    opacity: 0.58;
   }
   50% {
-    transform: scale(1.07);
-    stroke-opacity: 1;
-  }
-}
-
-@keyframes token-legal-pulse {
-  0%, 100% {
-    transform: scale(1);
-  }
-  50% {
-    transform: scale(1.08);
+    opacity: 1;
   }
 }
 
@@ -910,6 +906,10 @@ select,
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.turn-player.is-mine {
+  color: var(--me-solid);
 }
 
 .dice-zone {
@@ -1811,13 +1811,15 @@ body[data-phase='lobby'] .table-rail {
 }
 
 .seat-setup-row.is-mine {
-  border-color: var(--seat-accent, var(--accent-solid));
-  background: color-mix(in srgb, var(--seat-accent, var(--accent-solid)) 10%, var(--bg-panel));
+  border-color: var(--me-border);
+  background: color-mix(in srgb, var(--me-border) 12%, var(--bg-panel));
+  box-shadow: inset 3px 0 0 var(--me-border);
 }
 
 [data-theme='dark'] .seat-setup-row.is-mine {
-  border-color: var(--seat-accent, var(--accent-solid));
-  background: color-mix(in srgb, var(--seat-accent, var(--accent-solid)) 11%, #2b2728);
+  border-color: var(--me-border);
+  background: color-mix(in srgb, var(--me-border) 13%, #2b2728);
+  box-shadow: inset 3px 0 0 var(--me-border);
 }
 
 .seat-setup-row--ruby { --seat-accent: var(--ruby-solid); order: 1; }
@@ -1894,9 +1896,9 @@ body[data-phase='lobby'] .table-rail {
 }
 
 .seat-kind-pill.is-you {
-  border-color: color-mix(in srgb, var(--seat-accent, var(--accent-solid)) 60%, transparent);
-  background: color-mix(in srgb, var(--seat-accent, var(--accent-solid)) 20%, var(--bg-sunken));
-  color: var(--ink-primary);
+  border-color: var(--me-border);
+  background: var(--me-solid);
+  color: var(--me-on-solid);
 }
 
 .seat-kind-pill.is-human {
@@ -2305,11 +2307,26 @@ details[open] > .rail-details-summary::after {
   opacity: 0.92;
 }
 
+.player-item.is-mine {
+  opacity: 0.96;
+  border-color: color-mix(in srgb, var(--me-border) 68%, transparent);
+  background: color-mix(in srgb, var(--me-tint) 65%, var(--bg-panel));
+  box-shadow: inset 3px 0 0 var(--me-border);
+}
+
+.player-item.is-mine .player-label {
+  color: var(--me-solid);
+}
+
 .player-item.is-active {
   opacity: 1;
   border-color: var(--seat-accent, var(--accent-solid));
   background: color-mix(in srgb, var(--seat-accent, var(--accent-solid)) 11%, var(--bg-panel));
   box-shadow: inset 4px 0 0 var(--seat-accent, var(--accent-solid));
+}
+
+.player-item.is-mine.is-active {
+  background: color-mix(in srgb, var(--me-tint) 50%, color-mix(in srgb, var(--seat-accent, var(--accent-solid)) 11%, var(--bg-panel)));
 }
 
 .player-item.is-active .player-role-tag {
@@ -2352,6 +2369,22 @@ details[open] > .rail-details-summary::after {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.player-you-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--me-solid);
+  color: var(--me-on-solid);
+  font-family: var(--font-ui);
+  font-size: 0.68rem;
+  font-weight: 800;
+  line-height: 1.35;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .player-role-tag {
@@ -2557,6 +2590,11 @@ details[open] > .rail-details-summary::after {
   border-radius: var(--radius-control);
   background: var(--bg-table);
   font-size: var(--text-small);
+}
+
+.roster-item.is-mine {
+  background: color-mix(in srgb, var(--me-tint) 75%, var(--bg-table));
+  border: 1px solid color-mix(in srgb, var(--me-border) 68%, transparent);
 }
 
 /* Recent Moves Log */
@@ -2877,6 +2915,43 @@ body.is-minimized .app-shell {
   --sup-border: color-mix(in srgb, var(--sapphire-solid) 32%, transparent);
 }
 
+.supporter-card--featured {
+  grid-column: 1 / -1;
+  padding: 12px 14px;
+  gap: 12px;
+  border-color: color-mix(in srgb, var(--saffron-deep) 52%, var(--border-subtle));
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--saffron-tint) 92%, var(--bg-panel)),
+    var(--bg-table)
+  );
+  box-shadow: inset 3px 0 0 var(--saffron-solid);
+}
+
+.supporter-card--featured .supporter-badge {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+}
+
+.supporter-card--featured .supporter-badge svg {
+  width: 19px;
+  height: 19px;
+}
+
+.supporter-card--featured .supporter-name {
+  font-size: 1rem;
+  font-weight: 800;
+}
+
+.supporter-card--featured .supporter-note {
+  color: var(--saffron-text);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
 .supporter-badge {
   width: 28px;
   height: 28px;
@@ -2926,6 +3001,16 @@ body.is-minimized .app-shell {
   border-color: #3d383a;
 }
 
+[data-theme='dark'] .supporter-card--featured {
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--saffron-tint) 82%, #211e1f),
+    #211e1f
+  );
+  border-color: color-mix(in srgb, var(--saffron-solid) 48%, #3d383a);
+  box-shadow: inset 3px 0 0 var(--saffron-solid);
+}
+
 @media (max-width: 339px) {
   .supporters-grid {
     grid-template-columns: minmax(0, 1fr);
@@ -2951,6 +3036,25 @@ body.is-minimized .app-shell {
   .supporter-card {
     padding: 6px 8px;
     gap: 8px;
+  }
+
+  .supporter-card--featured {
+    padding: 8px 10px;
+    gap: 10px;
+  }
+
+  .supporter-card--featured .supporter-badge {
+    width: 28px;
+    height: 28px;
+  }
+
+  .supporter-card--featured .supporter-badge svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .supporter-card--featured .supporter-name {
+    font-size: 0.92rem;
   }
 
   .supporter-badge {
@@ -3002,6 +3106,17 @@ body.is-minimized .app-shell {
 .standing-row.is-winner {
   border-width: 2px;
   border-color: var(--accent-solid);
+}
+
+.standing-row.is-mine {
+  background: color-mix(in srgb, var(--me-tint) 75%, var(--bg-table));
+  border: 1.5px solid var(--me-border);
+  box-shadow: inset 3px 0 0 var(--me-border);
+}
+
+.standing-row.is-mine .standing-name {
+  color: var(--me-solid);
+  font-weight: 800;
 }
 
 .standing-rank {
@@ -3078,6 +3193,24 @@ body.is-minimized .app-shell {
     1px 0 0 #000000,
     -1px 0 0 #000000,
     0 2px 6px rgba(0, 0, 0, 0.72);
+}
+
+.board-corner-pill.is-mine {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--me-pill-bg);
+  border: 1.5px solid var(--me-pill-border);
+  color: var(--me-pill-ink);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+}
+
+.board-corner-pill.is-mine.is-active {
+  color: var(--me-pill-ink);
+  border-width: 2px;
+  box-shadow:
+    0 0 0 2px color-mix(in srgb, var(--me-pill-border) 32%, transparent),
+    0 3px 10px rgba(0, 0, 0, 0.55);
 }
 
 .corner-pill-name {
@@ -3817,6 +3950,17 @@ body.is-minimized .app-shell {
 .corner-pod--bl { border-top-right-radius: 6px; }
 .corner-pod--br { border-top-left-radius: 6px; }
 
+.corner-pod.is-mine:not(.is-active) {
+  border-color: color-mix(in srgb, var(--me-border) 72%, var(--border-subtle));
+}
+
+.corner-pod.is-mine .pod-avatar-wrap {
+  border-color: var(--me-border);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--me-border) 35%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
 .corner-pod.is-active {
   z-index: 5;
   opacity: 1;
@@ -4270,7 +4414,6 @@ body.is-minimized .app-shell {
   height: 100%;
   transform-origin: left center;
   background: var(--pod-accent);
-  transition: transform 120ms linear;
 }
 
 .pod-timer-track.is-warning .pod-timer-fill { background: #f59e0b; }
@@ -4621,13 +4764,26 @@ body.is-minimized .app-shell {
   flex: 1;
 }
 
+.lobby-dialog-row.is-mine {
+  background: color-mix(in srgb, var(--me-tint) 70%, var(--bg-sunken));
+  border-color: var(--me-border);
+  box-shadow: inset 3px 0 0 var(--me-border);
+}
+
 .lobby-dialog-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   font-size: 0.9rem;
   font-weight: 700;
   color: var(--ink-primary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.lobby-dialog-row.is-mine .lobby-dialog-name {
+  color: var(--me-solid);
 }
 
 .lobby-dialog-name .player-name-slot {
@@ -4810,10 +4966,10 @@ body.is-minimized .app-shell {
 
 @keyframes activeDieGlow {
   0%, 100% {
-    box-shadow: 0 0 0 2px rgba(251, 191, 36, 0.28), 0 4px 12px rgba(0, 0, 0, 0.34);
+    opacity: 0.3;
   }
   50% {
-    box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.58), 0 5px 15px rgba(251, 191, 36, 0.22);
+    opacity: 0.95;
   }
 }
 
@@ -4846,7 +5002,6 @@ body.is-minimized .app-shell {
   height: 28px;
   z-index: 8;
   pointer-events: none;
-  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.5));
 }
 
 .pod-roll-arrow svg {
@@ -5098,7 +5253,18 @@ body.is-minimized .app-shell {
 }
 
 .corner-pod.is-ready-roll .pod-die-slot .roll-btn {
-  animation: dieReadyPop 190ms cubic-bezier(0.22, 1, 0.36, 1) 1, activeDieGlow 2.2s cubic-bezier(0.45, 0, 0.55, 1) 190ms infinite;
+  box-shadow: 0 0 0 2px rgba(251, 191, 36, 0.35), 0 4px 12px rgba(0, 0, 0, 0.34);
+  animation: dieReadyPop 190ms cubic-bezier(0.22, 1, 0.36, 1) 1;
+}
+
+.corner-pod.is-ready-roll .pod-die-slot .roll-btn::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-radius: inherit;
+  border: 2px solid #fbbf24;
+  pointer-events: none;
+  animation: activeDieGlow 2.2s cubic-bezier(0.45, 0, 0.55, 1) 190ms infinite;
 }
 
 @keyframes dieReadyPop {
@@ -5126,6 +5292,11 @@ body.is-minimized .app-shell {
   .corner-pod.is-ready-roll .pod-die-slot .roll-btn {
     animation: none;
     box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.72), 0 4px 12px rgba(0, 0, 0, 0.36);
+  }
+
+  .corner-pod.is-ready-roll .pod-die-slot .roll-btn::after {
+    animation: none;
+    display: none;
   }
 
   .board-token.is-previewed .board-token-pin {

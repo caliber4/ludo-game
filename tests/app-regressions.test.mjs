@@ -646,3 +646,86 @@ test('A burst of queued turns skips an obsolete roll and keeps the latest guest 
     app.stop();
   }
 });
+
+test('Corner HUD pills reuse nodes across turns and hidden panels do not mount iframes', async () => {
+  const countIframes = (root) => {
+    let count = 0;
+    const walk = (node) => {
+      if (!node) return;
+      if (node.tagName === 'IFRAME') count += 1;
+      for (const ch of node.children || []) walk(ch);
+    };
+    walk(root);
+    return count;
+  };
+  const app = await loadHost(match({ next: { ruby: 3, saffron: 2 } }));
+  try {
+    const stage = app.el('board-mount').children[0];
+    const cornerLayer = stage.children[5];
+    const initialPills = new Map(cornerLayer.children.map((p) => [p.dataset.color, p]));
+    assert.equal(initialPills.size, 2);
+    assert.equal(countIframes(app.el('turn-avatar')), 0);
+    assert.equal(countIframes(app.el('turn-player')), 0);
+    assert.equal(countIframes(app.el('player-list')), 0);
+
+    app.el('btn-roll').click();
+    assert.ok(await until(() => app.lastState()?.currentColor === 'saffron'));
+    const nextPills = new Map(cornerLayer.children.map((p) => [p.dataset.color, p]));
+    assert.equal(nextPills.get('ruby'), initialPills.get('ruby'));
+    assert.equal(nextPills.get('saffron'), initialPills.get('saffron'));
+    assert.equal(countIframes(app.el('turn-avatar')), 0);
+    assert.equal(countIframes(app.el('turn-player')), 0);
+    assert.equal(countIframes(app.el('player-list')), 0);
+  } finally {
+    app.stop();
+  }
+});
+
+test('Room roster mounts iframes only while Settings is open and ignores unchanged participant lists', async () => {
+  const countIframes = (root) => {
+    let count = 0;
+    const walk = (node) => {
+      if (!node) return;
+      if (node.tagName === 'IFRAME') count += 1;
+      for (const ch of node.children || []) walk(ch);
+    };
+    walk(root);
+    return count;
+  };
+  const app = await loadHost(match());
+  try {
+    app.participants('host', 'guest', 'watcher1', 'watcher2');
+    const syncsBefore = app.sent('STATE_SYNC').length;
+    app.participants('host', 'guest', 'watcher1', 'watcher2');
+    app.participants('host', 'guest', 'watcher1', 'watcher2');
+    assert.equal(app.sent('STATE_SYNC').length, syncsBefore);
+
+    assert.equal(app.el('room-roster-list').children.length, 4);
+    assert.equal(countIframes(app.el('room-roster-list')), 0);
+
+    app.el('btn-settings').click();
+    assert.equal(app.el('settings-dialog').open, true);
+    assert.equal(countIframes(app.el('room-roster-list')), 8);
+
+    app.el('btn-settings-close').click();
+    assert.equal(app.el('settings-dialog').open, false);
+    assert.equal(countIframes(app.el('room-roster-list')), 0);
+  } finally {
+    app.stop();
+  }
+});
+
+test('Minimized view skips DOM SVG updates until minimized', async () => {
+  const app = await loadHost(match({ next: { ruby: 3, saffron: 2 } }));
+  try {
+    assert.equal(app.el('min-title').textContent, '');
+    app.el('btn-roll').click();
+    assert.ok(await until(() => app.lastState()?.currentColor === 'saffron'));
+    assert.equal(app.el('min-title').textContent, '');
+
+    app.send({ cmd: 'DISPLAY_MODE', data: 'MINIMIZED' });
+    assert.match(app.el('min-title').textContent, /Yellow's turn/);
+  } finally {
+    app.stop();
+  }
+});
