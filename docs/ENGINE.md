@@ -27,7 +27,7 @@ Pure deterministic state engine (`2722` lines, zero DOM dependencies). All expor
 - `RUSH_DURATION_SEC = 300`, `MAX_CHARGE = 3`.
 - `TEAM_PARTNER`: `{ ruby: 'saffron', saffron: 'ruby', emerald: 'sapphire', sapphire: 'emerald' }`.
 - `DEFAULT_RULES` (`L187-205`):
-  `tripleSixForfeit: true`, `autoMoveSingle: true`, `captureBonus: true`, `finishBonus: true`, `turnTimerSec: 20` (`0|10|15|20|30`), `diceMode: 'lively'`, `matchFormat: 'sprint'`, `captureToHome: false`, `chargeEnabled: true` (Focus Roll), `blockadeEnabled: false`, `firstWinnerEnds: false`, `teamMode: false`, `seatsLocked: false`, `allowBots: false`, `bountyEnabled: false`, `mysteryTilesEnabled: false`, `greedPenaltyEnabled: false`.
+  `tripleSixForfeit: true`, `autoMoveSingle: true`, `captureBonus: true`, `finishBonus: true`, `turnTimerSec: 20` (`0|10|15|20|30`), `diceMode: 'lively'`, `matchFormat: 'open'`, `captureToHome: false`, `chargeEnabled: true` (Focus Roll), `blockadeEnabled: false`, `firstWinnerEnds: false`, `teamMode: false`, `seatsLocked: false`, `allowBots: false`, `bountyEnabled: false`, `mysteryTilesEnabled: false`, `greedPenaltyEnabled: false`.
 
 ## 3. State Schema (`createLobbyState`, `L588-620`)
 

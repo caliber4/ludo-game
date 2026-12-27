@@ -191,7 +191,7 @@ export const DEFAULT_RULES = {
   finishBonus: true,
   turnTimerSec: 12, // 0 = off, or 10 / 12 / 15 / 20 / 30
   diceMode: 'lively',
-  matchFormat: 'sprint',
+  matchFormat: 'open',
   captureToHome: false,
   chargeEnabled: true, // Focus Roll
   blockadeEnabled: false,

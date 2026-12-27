@@ -20,7 +20,7 @@ import {
   getRollStakes,
   isHomeUnlocked,
   isTokenShielded,
-} from './ludo-engine.js?v=20261224b';
+} from './ludo-engine.js?v=20261227a';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -1036,9 +1036,10 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
       const isLeft = rcx < 7.5;
       const isTop = rcy < 7.5;
       const isCurrent = state.phase === 'playing' && state.currentColor === color;
+      const isMine = callbacks.isSeatMine ? Boolean(callbacks.isSeatMine(color)) : false;
       const crownSvg = callbacks.getCornerCrownSvg ? callbacks.getCornerCrownSvg(color) : '';
       const labelText = callbacks.getSeatLabel ? callbacks.getSeatLabel(color) : COLOR_META[color].name;
-      const key = `${seat.type}:${seat.ownerId || ''}:${isCurrent ? 1 : 0}:${crownSvg ? 1 : 0}:${isLeft ? 1 : 0}:${isTop ? 1 : 0}:${labelText}`;
+      const key = `${seat.type}:${seat.ownerId || ''}:${isCurrent ? 1 : 0}:${isMine ? 1 : 0}:${crownSvg ? 1 : 0}:${isLeft ? 1 : 0}:${isTop ? 1 : 0}:${labelText}`;
 
       let pill = existing.get(color);
       if (pill && pill.dataset.key === key) {
@@ -1049,7 +1050,7 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
       pill = document.createElement('div');
       pill.dataset.color = color;
       pill.dataset.key = key;
-      pill.className = `board-corner-pill board-corner-pill--${color}${isCurrent ? ' is-active' : ''}`;
+      pill.className = `board-corner-pill board-corner-pill--${color}${isCurrent ? ' is-active' : ''}${isMine ? ' is-mine' : ''}`;
       pill.style.left = `${((isLeft ? 3.0 : 12.0) / 15) * 100}%`;
       pill.style.top = `${((isTop ? 0.48 : 14.52) / 15) * 100}%`;
 

@@ -38,11 +38,11 @@ import {
   shouldBotUseCharge,
   MAX_CHARGE,
   activeSeatColors,
-} from './ludo-engine.js?v=20261224b';
-import { createBoardRenderer } from './ui-board.js?v=20261224b';
-import { createFree4TalkBridge, ROLE, DISPLAY_MODE } from './free4talk.js?v=20261224b';
-import { createSoundEngine } from './sound.js?v=20261224b';
-import { createDiceRenderer } from './dice-canvas.js?v=20261224b';
+} from './ludo-engine.js?v=20261227a';
+import { createBoardRenderer } from './ui-board.js?v=20261227a';
+import { createFree4TalkBridge, ROLE, DISPLAY_MODE } from './free4talk.js?v=20261227a';
+import { createSoundEngine } from './sound.js?v=20261227a';
+import { createDiceRenderer } from './dice-canvas.js?v=20261227a';
 
 const STORAGE_THEME = 'royal_ludo_theme';
 const STORAGE_MUTED = 'royal_ludo_muted';
@@ -159,6 +159,7 @@ const SUPPORTER_STAR_SVG = `<svg viewBox="0 0 24 24" fill="currentColor" aria-hi
 // Players who helped improve Ludo Pro with bug reports and feedback.
 // Optional `note` property can be added per supporter later if needed.
 const SUPPORTERS = [
+  { name: 'Passenger', color: 'saffron', featured: true, note: 'Top supporter' },
   { name: 'Vector', color: 'ruby' },
   { name: 'Evolet', color: 'emerald' },
   { name: 'Virtuoso', color: 'saffron' },
@@ -587,12 +588,12 @@ function renderSupportersList() {
   SUPPORTERS.forEach((supporter, index) => {
     const color = supporter.color || COLORS[index % COLORS.length];
     const item = document.createElement('li');
-    item.className = `supporter-card supporter-card--${color}`;
+    item.className = `supporter-card supporter-card--${color}${supporter.featured ? ' supporter-card--featured' : ''}`;
 
     const badge = document.createElement('span');
     badge.className = 'supporter-badge';
     badge.setAttribute('aria-hidden', 'true');
-    badge.innerHTML = SUPPORTER_STAR_SVG;
+    badge.innerHTML = supporter.featured ? CROWN_SVG : SUPPORTER_STAR_SVG;
 
     const meta = document.createElement('span');
     meta.className = 'supporter-meta';
@@ -623,7 +624,7 @@ function renderSettingsDialog() {
   if (isActive) {
     const r = app.state.rules;
     const parts = [
-      FORMAT_NOTES[r.matchFormat] || FORMAT_NOTES.sprint,
+      FORMAT_NOTES[r.matchFormat] || FORMAT_NOTES.open,
       r.turnTimerSec > 0 ? `${r.turnTimerSec} seconds per turn.` : 'Relaxed: up to 2 minutes per turn.',
     ];
     if (r.captureToHome) parts.push('Capture a piece before going home.');
@@ -1317,7 +1318,8 @@ function broadcastTurnTimer() {
 }
 
 function getProfileElement(type, id, styleKey) {
-  const cacheKey = `${type}:${id}:${app.theme}:${styleKey}`;
+  const isMine = type === 'name' && app.mode === 'f4t' && Boolean(app.me?.id) && id === app.me.id;
+  const cacheKey = `${type}:${id}:${app.theme}:${styleKey}${isMine ? ':mine' : ''}`;
   if (iframeCache.has(cacheKey)) {
     return iframeCache.get(cacheKey);
   }
@@ -1325,11 +1327,15 @@ function getProfileElement(type, id, styleKey) {
   const isCorner = styleKey === 'corner' || isCornerActive;
   const isPod = styleKey === 'pod';
   const isTurn = styleKey === 'turn';
-  const color = isCorner
-    ? '#FFFFFF'
-    : app.theme === 'dark'
-      ? '#F5F2F0'
-      : '#16202E';
+  const color = isMine
+    ? isCorner || app.theme === 'dark'
+      ? '#5CE1E6'
+      : '#0A6E75'
+    : isCorner
+      ? '#FFFFFF'
+      : app.theme === 'dark'
+        ? '#F5F2F0'
+        : '#16202E';
   const isVictory = styleKey === 'victory';
   const isWaiting = styleKey === 'waiting';
   const avatarPx = isVictory ? '80px' : isPod ? '44px' : isWaiting ? '24px' : '28px';
@@ -1338,7 +1344,7 @@ function getProfileElement(type, id, styleKey) {
       ? bridge.createClientIframe('avatar', id, { width: avatarPx, height: avatarPx })
       : bridge.createClientIframe('name', id, {
           fontSize: isTurn ? '18px' : isCorner || isPod ? '13px' : isWaiting ? '12px' : '13px',
-          fontWeight: isCorner ? '800' : isTurn || isPod ? '700' : '600',
+          fontWeight: isCorner || isMine ? '800' : isTurn || isPod ? '700' : '600',
           color,
           lineHeight: isTurn ? '24px' : isCorner || isPod ? '18px' : isWaiting ? '16px' : '20px',
           whiteSpace: 'nowrap',
@@ -1511,6 +1517,10 @@ const board = createBoardRenderer(
     getSeatLabel: shortCornerSeatLabel,
     getSeatLabelNode: getCornerSeatLabelNode,
     getCornerCrownSvg: (color) => (isSeatChampion(color) ? CROWN_SVG : ''),
+    isSeatMine: (color) => {
+      const seat = app.state.seats[color];
+      return Boolean(app.mode === 'f4t' && app.me?.id && seat?.type === 'human' && seat.ownerId === app.me.id);
+    },
   }
 );
 
@@ -3582,8 +3592,9 @@ function renderTurnCard() {
   const turnKey = isFinished
     ? `fin:${app.state.seq}:${formatWinnerHeading(app.state)}`
     : useTurnProfile
-      ? `p:${seat.ownerId}:${app.theme}`
-      : `t:${seatLabel || getSeatName(color)}`;
+      ? `p:${seat.ownerId}:${app.theme}${myTurn ? ':me' : ''}`
+      : `t:${seatLabel || getSeatName(color)}${myTurn ? ':me' : ''}`;
+  dom.turnPlayer.classList.toggle('is-mine', !isFinished && myTurn);
   if (dom.turnPlayer.dataset?.key !== turnKey) {
     if (dom.turnPlayer.dataset) dom.turnPlayer.dataset.key = turnKey;
     if (useTurnProfile) {
@@ -4297,7 +4308,7 @@ function renderPlayersList() {
     const isChamp = isSeatChampion(color);
     const champStreak = isChamp ? app.champion.streak || 1 : 0;
     const seatLabel = sanitizeSeatLabel(seat.label);
-    const identityKey = `${seat.type}:${seat.ownerId || ''}:${seat.replacedOwnerId || ''}:${seat.botStyle || ''}:${seatLabel}:${app.mode}:${app.theme}:${isOffline ? 1 : 0}:${showBotBtn ? 1 : 0}:${showHandToBot ? 1 : 0}:${canReclaim ? 1 : 0}:${canTakeOver ? 1 : 0}:${showRemoveBtn ? 1 : 0}:${showLeaveBtn ? 1 : 0}:${isChamp ? champStreak : 0}`;
+    const identityKey = `${seat.type}:${seat.ownerId || ''}:${seat.replacedOwnerId || ''}:${seat.botStyle || ''}:${seatLabel}:${app.mode}:${app.theme}:${isMe ? 1 : 0}:${isOffline ? 1 : 0}:${showBotBtn ? 1 : 0}:${showHandToBot ? 1 : 0}:${canReclaim ? 1 : 0}:${canTakeOver ? 1 : 0}:${showRemoveBtn ? 1 : 0}:${showLeaveBtn ? 1 : 0}:${isChamp ? champStreak : 0}`;
 
     let li = existing.get(color);
     if (!li || li.dataset.identity !== identityKey) {
@@ -4344,6 +4355,13 @@ function renderPlayersList() {
         nm.className = 'player-label';
         nm.textContent = seatDisplayName(color);
         nameRow.appendChild(nm);
+      }
+
+      if (isMe) {
+        const youPill = document.createElement('span');
+        youPill.className = 'player-you-pill';
+        youPill.textContent = 'You';
+        nameRow.appendChild(youPill);
       }
 
       if (isChamp && champStreak >= 2) {
@@ -4471,10 +4489,10 @@ function renderPlayersList() {
       }
     }
 
-    li.className = `player-item player-item--${color}${isCurrent ? ' is-active' : ''}`;
+    li.className = `player-item player-item--${color}${isCurrent ? ' is-active' : ''}${isMe ? ' is-mine' : ''}`;
     const tag = li.querySelector('.player-role-tag');
     if (tag) {
-      tag.textContent = isCurrent ? 'Turn' : rankIdx !== -1 ? finishedLabel(rankIdx) : isMe ? 'You' : '';
+      tag.textContent = isCurrent ? 'Turn' : rankIdx !== -1 ? finishedLabel(rankIdx) : '';
       tag.hidden = tag.textContent === '';
     }
     const prog = li.querySelector?.('.player-progress');
@@ -4545,12 +4563,13 @@ function renderRoomRoster() {
         ? 'Host'
         : 'Guest';
     const roleLabel = p.role === ROLE.OWNER && isMatchActive ? `Host · ${statusLabel}` : statusLabel;
-    const identityKey = `${p.id}:${roleLabel}:${app.theme}`;
+    const isMe = app.mode === 'f4t' && Boolean(app.me?.id) && p.id === app.me.id;
+    const identityKey = `${p.id}:${roleLabel}:${app.theme}:${isMe ? 1 : 0}`;
     let li = existing.get(p.id);
     if (!li || li.dataset.identity !== identityKey) {
       if (li) li.remove();
       li = document.createElement('li');
-      li.className = 'roster-item';
+      li.className = `roster-item${isMe ? ' is-mine' : ''}`;
       li.dataset.pid = p.id;
       li.dataset.identity = identityKey;
       const av = document.createElement('span');
@@ -4565,6 +4584,12 @@ function renderRoomRoster() {
       li.appendChild(av);
       li.appendChild(nm);
       li.appendChild(roleTag);
+      if (isMe) {
+        const youPill = document.createElement('span');
+        youPill.className = 'player-you-pill';
+        youPill.textContent = 'You';
+        li.appendChild(youPill);
+      }
       dom.roomRosterList.appendChild(li);
     }
   }
@@ -4639,8 +4664,9 @@ function renderVictoryDialog() {
   app.state.rankings.forEach((color, idx) => {
     const meta = COLOR_META[color];
     const seat = app.state.seats[color];
+    const isMe = app.mode === 'f4t' && Boolean(app.me?.id) && seat?.type === 'human' && seat.ownerId === app.me.id;
     const li = document.createElement('li');
-    li.className = `standing-row${idx === 0 ? ' is-winner' : ''}`;
+    li.className = `standing-row${idx === 0 ? ' is-winner' : ''}${isMe ? ' is-mine' : ''}`;
 
     const rank = document.createElement('span');
     rank.className = 'standing-rank';
@@ -4666,6 +4692,12 @@ function renderVictoryDialog() {
       name.className = 'standing-name';
       name.textContent = seatDisplayName(color);
       li.appendChild(name);
+    }
+    if (isMe) {
+      const youPill = document.createElement('span');
+      youPill.className = 'player-you-pill';
+      youPill.textContent = 'You';
+      li.appendChild(youPill);
     }
     const caps = document.createElement('span');
     caps.className = 'standing-captures';
@@ -4960,7 +4992,7 @@ function renderAll() {
   dom.btnResync.hidden = isConnecting || app.mode !== 'f4t' || isAuthority();
 
   if (isActive && !isConnecting) {
-    const labels = { classic: 'Full game', open: 'Fast start', rush: '5 minutes' };
+    const labels = { classic: 'Full game', sprint: 'Sprint', rush: '5 minutes' };
     const parts = [labels[app.state.rules.matchFormat], app.state.rules.teamMode ? 'Teams' : ''].filter(Boolean);
     dom.matchModeBadge.textContent = parts.join(', ');
     dom.matchModeBadge.hidden = parts.length === 0;
@@ -5308,7 +5340,7 @@ function renderLobbyDialogPlayers() {
     const seatLabel = sanitizeSeatLabel(seat.label);
 
     const li = document.createElement('li');
-    li.className = `lobby-dialog-row lobby-dialog-row--${color}`;
+    li.className = `lobby-dialog-row lobby-dialog-row--${color}${isMe ? ' is-mine' : ''}`;
 
     const dot = document.createElement('span');
     dot.className = `seat-emblem seat-emblem--${color}`;
@@ -5329,12 +5361,17 @@ function renderLobbyDialogPlayers() {
     } else {
       nameEl.textContent = seatLabel || (seat.type === 'bot' ? `${meta.name} bot` : getSeatName(color));
     }
+    if (isMe) {
+      const youPill = document.createElement('span');
+      youPill.className = 'player-you-pill';
+      youPill.textContent = 'You';
+      nameEl.appendChild(youPill);
+    }
     info.appendChild(nameEl);
 
     const sub = document.createElement('div');
     sub.className = 'lobby-dialog-sub';
     const statusParts = [rankIdx !== -1 ? `#${rankIdx + 1} finished` : `${homeCount}/${totalTokens} home`];
-    if (isMe) statusParts.push('You');
     if (isOffline) statusParts.push('Away');
     sub.textContent = statusParts.join(' · ');
     info.appendChild(sub);
