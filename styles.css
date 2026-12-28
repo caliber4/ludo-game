@@ -4321,11 +4321,11 @@ body.is-minimized .app-shell {
   font-variant-numeric: tabular-nums;
   line-height: 1;
   color: var(--ink-primary);
-  background: #191617;
+  background: var(--bg-sunken);
   border: 1.5px solid var(--pod-accent);
   padding: 2px 6px;
   border-radius: 999px;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
 }
 
 .corner-pod--tl .pod-timer-sec,
@@ -4465,7 +4465,7 @@ body.is-minimized .app-shell {
   bottom: 0;
   height: 4px;
   border-radius: 0 0 12px 12px;
-  background: rgba(255, 255, 255, 0.1);
+  background: color-mix(in srgb, var(--ink-primary) 12%, transparent);
   overflow: hidden;
 }
 
@@ -5055,8 +5055,9 @@ body.is-minimized .app-shell {
 }
 
 .corner-pod.is-active.is-time-low .pod-timer-sec {
-  border-color: #f59e0b;
-  color: #fef08a;
+  background: var(--warn-bg);
+  border-color: var(--warn-border);
+  color: var(--warn-ink);
 }
 
 .pod-roll-arrow {
