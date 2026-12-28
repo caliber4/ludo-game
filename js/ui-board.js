@@ -20,7 +20,7 @@ import {
   getRollStakes,
   isHomeUnlocked,
   isTokenShielded,
-} from './ludo-engine.js?v=20261227a';
+} from './ludo-engine.js?v=20261228a';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -548,8 +548,15 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
     calloutLayer.innerHTML = '';
   };
 
+  let calloutsEnabled = true;
+
+  const setCalloutsEnabled = (enabled) => {
+    calloutsEnabled = Boolean(enabled);
+    if (!calloutsEnabled) clearCallout();
+  };
+
   const showCallout = (text, tone = 'neutral') => {
-    if (!text) return;
+    if (!text || !calloutsEnabled) return;
     clearCallout();
     const pill = document.createElement('div');
     pill.className = `board-callout board-callout--${tone}`;
@@ -1653,6 +1660,7 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
     getRotation: () => rotation,
     showCallout,
     clearCallout,
+    setCalloutsEnabled,
     showReaction,
     fireVictoryConfetti,
     previewMove: previewMoveByIndex,

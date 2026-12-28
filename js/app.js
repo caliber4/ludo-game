@@ -38,16 +38,17 @@ import {
   shouldBotUseCharge,
   MAX_CHARGE,
   activeSeatColors,
-} from './ludo-engine.js?v=20261227a';
-import { createBoardRenderer } from './ui-board.js?v=20261227a';
-import { createFree4TalkBridge, ROLE, DISPLAY_MODE } from './free4talk.js?v=20261227a';
-import { createSoundEngine } from './sound.js?v=20261227a';
-import { createDiceRenderer } from './dice-canvas.js?v=20261227a';
+} from './ludo-engine.js?v=20261228a';
+import { createBoardRenderer } from './ui-board.js?v=20261228a';
+import { createFree4TalkBridge, ROLE, DISPLAY_MODE } from './free4talk.js?v=20261228a';
+import { createSoundEngine } from './sound.js?v=20261228a';
+import { createDiceRenderer } from './dice-canvas.js?v=20261228a';
 
 const STORAGE_THEME = 'royal_ludo_theme';
 const STORAGE_MUTED = 'royal_ludo_muted';
 const STORAGE_VOLUME = 'royal_ludo_volume';
 const STORAGE_ROTATION = 'royal_ludo_rotation';
+const STORAGE_CALLOUTS = 'royal_ludo_callouts';
 const STORAGE_RULES = 'royal_ludo_rules_v3';
 const STORAGE_STATS = 'royal_ludo_stats';
 const STORAGE_HOST_SNAPSHOT = 'royal_ludo_host_snapshot';
@@ -296,6 +297,7 @@ const dom = {
   btnSettingsClose: document.getElementById('btn-settings-close'),
   setTheme: document.getElementById('set-theme'),
   setRotation: document.getElementById('set-rotation'),
+  setCallouts: document.getElementById('set-callouts'),
   setMuted: document.getElementById('set-muted'),
   setVolume: document.getElementById('set-volume'),
   setVolumeVal: document.getElementById('set-volume-val'),
@@ -440,6 +442,7 @@ const app = {
   theme: 'dark',
   boardRotation: 0,
   rotationOffset: 0,
+  calloutsEnabled: true,
   botsEnabled: false,
   autoDefaultBotColor: null,
   consecutiveTimeouts: {},
@@ -576,6 +579,7 @@ function updateToolbarButtons() {
   const volPct = Math.round(sound.getVolume() * 100);
   dom.setTheme.value = app.theme;
   dom.setRotation.value = String(getEffectiveBoardRotation());
+  if (dom.setCallouts) dom.setCallouts.checked = app.calloutsEnabled;
   dom.setMuted.checked = userMuted;
   dom.setVolume.value = String(volPct);
   dom.setVolumeVal.textContent = `${volPct}%`;
@@ -5208,6 +5212,13 @@ dom.setRotation.addEventListener('change', () => {
   renderAll();
 });
 
+dom.setCallouts?.addEventListener('change', () => {
+  app.calloutsEnabled = Boolean(dom.setCallouts.checked);
+  board.setCalloutsEnabled(app.calloutsEnabled);
+  writeStorage(STORAGE_CALLOUTS, String(app.calloutsEnabled));
+  updateToolbarButtons();
+});
+
 dom.setMuted.addEventListener('change', () => {
   const nextMuted = dom.setMuted.checked;
   sound.setUserMuted(nextMuted);
@@ -5914,6 +5925,8 @@ if (Number.isFinite(savedVol)) {
   sound.setVolume(Math.max(0, Math.min(100, savedVol)) / 100);
 }
 sound.setUserMuted(readStorage(STORAGE_MUTED, 'false') === 'true');
+app.calloutsEnabled = readStorage(STORAGE_CALLOUTS, 'true') !== 'false';
+board.setCalloutsEnabled(app.calloutsEnabled);
 app.rotationOffset = 0;
 const savedStats = readJsonStorage(STORAGE_STATS, null);
 if (savedStats && typeof savedStats === 'object') {
