@@ -20,7 +20,7 @@ import {
   getRollStakes,
   isHomeUnlocked,
   isTokenShielded,
-} from './ludo-engine.js?v=20261228b';
+} from './ludo-engine.js?v=20261229a';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -1046,10 +1046,11 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
       const isMine = callbacks.isSeatMine ? Boolean(callbacks.isSeatMine(color)) : false;
       const crownSvg = callbacks.getCornerCrownSvg ? callbacks.getCornerCrownSvg(color) : '';
       const labelText = callbacks.getSeatLabel ? callbacks.getSeatLabel(color) : COLOR_META[color].name;
-      const key = `${seat.type}:${seat.ownerId || ''}:${isCurrent ? 1 : 0}:${isMine ? 1 : 0}:${crownSvg ? 1 : 0}:${isLeft ? 1 : 0}:${isTop ? 1 : 0}:${labelText}`;
+      const key = `${seat.type}:${seat.ownerId || ''}:${isMine ? 1 : 0}:${crownSvg ? 1 : 0}:${isLeft ? 1 : 0}:${isTop ? 1 : 0}:${labelText}`;
 
       let pill = existing.get(color);
       if (pill && pill.dataset.key === key) {
+        pill.classList.toggle('is-active', isCurrent);
         continue;
       }
       if (pill) pill.remove();

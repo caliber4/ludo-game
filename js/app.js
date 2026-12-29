@@ -38,11 +38,11 @@ import {
   shouldBotUseCharge,
   MAX_CHARGE,
   activeSeatColors,
-} from './ludo-engine.js?v=20261228b';
-import { createBoardRenderer } from './ui-board.js?v=20261228b';
-import { createFree4TalkBridge, ROLE, DISPLAY_MODE } from './free4talk.js?v=20261228b';
-import { createSoundEngine } from './sound.js?v=20261228b';
-import { createDiceRenderer } from './dice-canvas.js?v=20261228b';
+} from './ludo-engine.js?v=20261229a';
+import { createBoardRenderer } from './ui-board.js?v=20261229a';
+import { createFree4TalkBridge, ROLE, DISPLAY_MODE } from './free4talk.js?v=20261229a';
+import { createSoundEngine } from './sound.js?v=20261229a';
+import { createDiceRenderer } from './dice-canvas.js?v=20261229a';
 
 const STORAGE_THEME = 'royal_ludo_theme';
 const STORAGE_MUTED = 'royal_ludo_muted';
@@ -1327,8 +1327,7 @@ function getProfileElement(type, id, styleKey) {
   if (iframeCache.has(cacheKey)) {
     return iframeCache.get(cacheKey);
   }
-  const isCornerActive = styleKey === 'corner-active';
-  const isCorner = styleKey === 'corner' || isCornerActive;
+  const isCorner = styleKey === 'corner';
   const isPod = styleKey === 'pod';
   const isTurn = styleKey === 'turn';
   const color = isMine
@@ -1497,8 +1496,7 @@ function getCornerSeatLabelNode(color) {
   const seat = app.state.seats[color];
   if (!seat || seat.type !== 'human' || app.mode !== 'f4t' || !seat.ownerId) return null;
   if (sanitizeSeatLabel(seat.label)) return null;
-  const isCurrent = app.state.phase === 'playing' && app.state.currentColor === color;
-  return getProfileElement('name', seat.ownerId, isCurrent ? 'corner-active' : 'corner');
+  return getProfileElement('name', seat.ownerId, 'corner');
 }
 
 function isSeatChampion(color) {
@@ -3549,7 +3547,7 @@ function formatWinnerHeading(state) {
   return `${winnerName} wins`;
 }
 
-function renderTurnCard() {
+function renderTurnCard(isPodsMode) {
   const isFinished = app.state.phase === 'finished';
   const color = (isFinished && app.state.rankings[0]) || app.state.currentColor;
   const meta = COLOR_META[color];
@@ -3563,10 +3561,10 @@ function renderTurnCard() {
   dom.turnEmblem.innerHTML = renderShapeSvg(meta.shape);
 
   const seatLabel = sanitizeSeatLabel(seat?.label);
-  const useTurnProfile =
-    !isFinished && app.mode === 'f4t' && seat?.type === 'human' && seat.ownerId && !seatLabel;
+  // The pod layout hides the turn header. Its profiles would reload on every turn.
+  const showAvatar = !isPodsMode && !isFinished && app.mode === 'f4t' && seat?.type === 'human' && seat.ownerId;
+  const useTurnProfile = showAvatar && !seatLabel;
   if (dom.turnAvatar) {
-    const showAvatar = !isFinished && app.mode === 'f4t' && seat?.type === 'human' && seat.ownerId;
     dom.turnAvatar.hidden = !showAvatar;
     if (showAvatar) {
       const avKey = `av:${seat.ownerId}:${app.theme}`;
@@ -3981,7 +3979,8 @@ function getRotatedCorner(color) {
   return { isLeft: rx < 7.5, isTop: ry < 7.5 };
 }
 
-function makePodSpacer(slotKey) {
+function getPodSpacer(existing, slotKey) {
+  if (existing?.className === 'corner-pod-spacer' && existing.dataset.slot === slotKey) return existing;
   const spacer = document.createElement('div');
   spacer.className = 'corner-pod-spacer';
   spacer.dataset.slot = slotKey;
@@ -4238,7 +4237,11 @@ function renderCornerPods() {
   }
 
   const syncRow = (rowEl, leftKey, leftNode, rightKey, rightNode) => {
-    const desired = [leftNode || makePodSpacer(leftKey), rightNode || makePodSpacer(rightKey)];
+    // Replacing even an empty spacer detaches its sibling's avatar iframe.
+    const desired = [
+      leftNode || getPodSpacer(rowEl.children[0], leftKey),
+      rightNode || getPodSpacer(rowEl.children[1], rightKey),
+    ];
     const same =
       rowEl.children.length === 2 &&
       rowEl.children[0] === desired[0] &&
@@ -5008,7 +5011,7 @@ function renderAll() {
     if (isLobby) {
       renderLobbyPanel();
     } else {
-      renderTurnCard();
+      renderTurnCard(isPodsMode);
       renderPlayersList();
       renderMoveLog();
     }

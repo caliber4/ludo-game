@@ -458,6 +458,25 @@ test('Seat transfer to a viewer enforces sender rules and updates dialog UI', as
   }
 });
 
+test('Two-player turns keep profile rows mounted and skip hidden header profiles', async () => {
+  const app = await loadHost(match());
+  try {
+    const rows = ['board-pods-top', 'board-pods-bottom'].map(id => app.el(id));
+    const slots = () => rows.flatMap(row => [...row.children]);
+    const before = slots();
+    assert.equal(before.filter(node => node.className === 'corner-pod-spacer').length, 2);
+    assert.equal(app.el('turn-avatar').children.length, 0);
+    assert.equal(app.el('turn-player').children.length, 0);
+    app.el('btn-roll').click();
+    assert.ok(await until(() => app.lastState()?.currentColor === 'saffron'));
+    const after = slots();
+    assert.equal(after.length, before.length);
+    before.forEach((node, i) => assert.equal(after[i], node));
+  } finally {
+    app.stop();
+  }
+});
+
 test('Corner pod keeps btn-roll mounted in place when away badge toggles', async () => {
   const app = await loadApp();
   try {
