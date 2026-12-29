@@ -216,6 +216,7 @@ function testFullBotSimulations() {
 
 function testFocusChargeChoiceRoll() {
   let state = createLobbyState('p1');
+  state.rules.matchFormat = 'classic';
   state.rules.chargeEnabled = true;
   state = startGame(state).state;
 
@@ -683,6 +684,7 @@ function testRegressionFixes() {
     let s2 = createLobbyState('p1');
     s2.rules.chargeEnabled = true;
     s2.rules.diceMode = 'director';
+    s2.rules.matchFormat = 'classic'; // Drought safety requires every piece in the yard.
     s2 = startGame(s2).state;
     s2.charge.ruby = 3;
     s2.telemetry.yardDrought.ruby = 8;

@@ -24,6 +24,7 @@ import {
   getLegalMoves,
   getMoveLegs,
   getFormatTokenCount,
+  getSprintPieceCount,
   getFinishedTokenCount,
   getGlobalTrackIndex,
   STAR_TRACK_INDICES,
@@ -38,11 +39,11 @@ import {
   shouldBotUseCharge,
   MAX_CHARGE,
   activeSeatColors,
-} from './ludo-engine.js?v=20261229a';
-import { createBoardRenderer } from './ui-board.js?v=20261229a';
-import { createFree4TalkBridge, ROLE, DISPLAY_MODE } from './free4talk.js?v=20261229a';
-import { createSoundEngine } from './sound.js?v=20261229a';
-import { createDiceRenderer } from './dice-canvas.js?v=20261229a';
+} from './ludo-engine.js?v=20261229b';
+import { createBoardRenderer } from './ui-board.js?v=20261229b';
+import { createFree4TalkBridge, ROLE, DISPLAY_MODE } from './free4talk.js?v=20261229b';
+import { createSoundEngine } from './sound.js?v=20261229b';
+import { createDiceRenderer } from './dice-canvas.js?v=20261229b';
 
 const STORAGE_THEME = 'royal_ludo_theme';
 const STORAGE_MUTED = 'royal_ludo_muted';
@@ -333,6 +334,7 @@ const dom = {
   settingsTurn: document.getElementById('settings-turn'),
   settingsTurnText: document.getElementById('settings-turn-text'),
   btnSettingsTurn: document.getElementById('btn-settings-turn'),
+  rosterDetails: document.getElementById('room-roster-details'),
   settingsRoom: document.getElementById('settings-room'),
   settingsHistory: document.getElementById('settings-history'),
   settingsStats: document.getElementById('settings-stats'),
@@ -620,7 +622,14 @@ function renderSupportersList() {
   });
 }
 
+function syncTurnTimerSetting() {
+  const value = String(app.state.rules.turnTimerSec ?? DEFAULT_RULES.turnTimerSec);
+  if (dom.optTurnTimer.value !== value) dom.optTurnTimer.value = value;
+  dom.optTurnTimer.disabled = !isAuthority();
+}
+
 function renderSettingsDialog() {
+  syncTurnTimerSetting();
   updateToolbarButtons();
   const isActive = app.state.phase === 'playing' || app.state.phase === 'finished';
   dom.settingsMatchRules.hidden = !isActive;
@@ -838,7 +847,8 @@ function updateTurnTimerBar() {
   const isLowTime = remainSec > 0 && remainSec <= 5;
 
   dom.turnTimer.hidden = false;
-  dom.turnTimerVal.textContent = `${remainSec}s`;
+  const label = `${remainSec}s`;
+  if (dom.turnTimerVal.textContent !== label) dom.turnTimerVal.textContent = label;
   dom.turnTimerFill.style.transform = scaleStr;
   dom.turnTimer.classList.toggle('is-warning', isWarn);
   dom.turnTimer.classList.toggle('is-urgent', isUrgent);
@@ -852,7 +862,7 @@ function updateTurnTimerBar() {
       ref.timerFill.style.transform = scaleStr;
       ref.timerTrack.classList.toggle('is-warning', isWarn);
       ref.timerTrack.classList.toggle('is-urgent', isUrgent);
-      ref.timerSec.textContent = `${remainSec}s`;
+      if (ref.timerSec.textContent !== label) ref.timerSec.textContent = label;
     } else {
       ref.timerTrack.classList.remove('is-warning', 'is-urgent');
     }
@@ -3239,8 +3249,6 @@ function renderLobbyPanel() {
   dom.optSeatsLocked.checked = Boolean(app.state.rules.seatsLocked);
   if (dom.rowEnableBots) dom.rowEnableBots.hidden = !isHost;
   if (dom.optEnableBots) dom.optEnableBots.checked = botsOn;
-  dom.optTurnTimer.value = String(app.state.rules.turnTimerSec ?? DEFAULT_RULES.turnTimerSec);
-  dom.optTurnTimer.disabled = !isAuthority();
   updateRulesSummaryPill();
 
   const waitingGuests = isHost ? getUnseatedParticipants() : [];
@@ -3997,9 +4005,10 @@ function renderCornerPods() {
     if (dom.btnRoll && dom.diceZone && dom.btnRoll.parentElement !== dom.diceZone) {
       dom.diceZone.appendChild(dom.btnRoll);
     }
-    for (const ref of cornerPodRefs.values()) {
-      ref.timerTrack.hidden = true;
-      ref.timerSec.textContent = '';
+    if (cornerPodRefs.size) {
+      dom.boardPodsTop.textContent = '';
+      dom.boardPodsBottom.textContent = '';
+      cornerPodRefs.clear();
     }
     return;
   }
@@ -4258,6 +4267,7 @@ function renderCornerPods() {
 }
 
 function renderPlayersList() {
+  const showProfiles = !dom.playersPanel.hidden;
   const active = activeSeatColors(app.state);
   const presentIds = getPresentParticipantIds();
   const existing = new Map();
@@ -4315,7 +4325,7 @@ function renderPlayersList() {
     const isChamp = isSeatChampion(color);
     const champStreak = isChamp ? app.champion.streak || 1 : 0;
     const seatLabel = sanitizeSeatLabel(seat.label);
-    const identityKey = `${seat.type}:${seat.ownerId || ''}:${seat.replacedOwnerId || ''}:${seat.botStyle || ''}:${seatLabel}:${app.mode}:${app.theme}:${isMe ? 1 : 0}:${isOffline ? 1 : 0}:${showBotBtn ? 1 : 0}:${showHandToBot ? 1 : 0}:${canReclaim ? 1 : 0}:${canTakeOver ? 1 : 0}:${showRemoveBtn ? 1 : 0}:${showLeaveBtn ? 1 : 0}:${isChamp ? champStreak : 0}`;
+    const identityKey = `${showProfiles}:${seat.type}:${seat.ownerId || ''}:${seat.replacedOwnerId || ''}:${seat.botStyle || ''}:${seatLabel}:${app.mode}:${app.theme}:${isMe ? 1 : 0}:${isOffline ? 1 : 0}:${showBotBtn ? 1 : 0}:${showHandToBot ? 1 : 0}:${canReclaim ? 1 : 0}:${canTakeOver ? 1 : 0}:${showRemoveBtn ? 1 : 0}:${showLeaveBtn ? 1 : 0}:${isChamp ? champStreak : 0}`;
 
     let li = existing.get(color);
     if (!li || li.dataset.identity !== identityKey) {
@@ -4330,7 +4340,7 @@ function renderPlayersList() {
       emblem.innerHTML = renderShapeSvg(meta.shape);
       li.appendChild(emblem);
 
-      if (seat.type === 'human' && app.mode === 'f4t' && seat.ownerId) {
+      if (showProfiles && seat.type === 'human' && app.mode === 'f4t' && seat.ownerId) {
         const wrap = document.createElement('span');
         wrap.className = 'player-avatar-wrap';
         const av = document.createElement('span');
@@ -4352,7 +4362,7 @@ function renderPlayersList() {
       const nameRow = document.createElement('div');
       nameRow.className = 'player-name-row';
 
-      if (seat.type === 'human' && app.mode === 'f4t' && seat.ownerId && !seatLabel) {
+      if (showProfiles && seat.type === 'human' && app.mode === 'f4t' && seat.ownerId && !seatLabel) {
         const nm = document.createElement('span');
         nm.className = 'player-name-slot';
         nm.appendChild(getProfileElement('name', seat.ownerId, 'score'));
@@ -4541,6 +4551,10 @@ function renderRoomRoster() {
   dom.settingsRoom.hidden = false;
   if (dom.roomRosterCount) {
     dom.roomRosterCount.textContent = String(app.participants.length);
+  }
+  if (!dom.settingsDialog.open || !dom.rosterDetails.open) {
+    if (dom.roomRosterList.children.length) dom.roomRosterList.textContent = '';
+    return;
   }
   dom.roomRosterNote.textContent = 'Everyone here has Ludo Pro open.';
 
@@ -5007,6 +5021,19 @@ function renderAll() {
     dom.matchModeBadge.hidden = true;
   }
 
+  // A hidden iframe still runs its own Free4Talk client. Release inactive panels.
+  if (!isLobby && dom.lobbySeats.children.length) dom.lobbySeats.textContent = '';
+  if (!isLobby && dom.waitingRoomList?.children.length) {
+    dom.waitingRoomList.textContent = '';
+    dom.waitingRoomList.dataset.identity = '';
+  }
+  if (isLobby && dom.playerList.children.length) dom.playerList.textContent = '';
+  if (app.state.phase !== 'finished' && dom.standingsList.children.length) {
+    dom.standingsList.textContent = '';
+    if (dom.victorySpotlight) dom.victorySpotlight.textContent = '';
+  }
+  if (dom.settingsDialog.open) renderSettingsDialog();
+  else syncTurnTimerSetting();
   if (!isConnecting) {
     if (isLobby) {
       renderLobbyPanel();
@@ -5025,7 +5052,13 @@ function renderAll() {
     app.state.phase === 'playing' && app.state.turnPhase === 'move' && isLocalUsersTurn()
       ? getLegalMoves(app.state, app.state.currentColor, app.state.dice)
       : [];
-  board.render(app.state, legalMoves, isLocalUsersTurn(), {
+  // Preview seat changes without mutating the host's state or a guest snapshot.
+  let boardState = app.state;
+  if (isLobby && app.state.rules.matchFormat === 'sprint') {
+    const sprintPieces = getSprintPieceCount(activeSeatColors(app.state).length);
+    boardState = { ...app.state, sprintPieces, tokens: createFreshTokens('sprint', sprintPieces) };
+  }
+  board.render(boardState, legalMoves, isLocalUsersTurn(), {
     showFirstMoveCoach: !app.hasMovedOnce && !app.rollingAnim,
   });
   renderMovePicker(legalMoves);
@@ -5196,6 +5229,20 @@ dom.btnSettings.addEventListener('click', () => {
   dom.settingsNote.textContent = '';
   renderSettingsDialog();
   dom.settingsDialog.showModal();
+  renderRoomRoster();
+});
+
+dom.rosterDetails.addEventListener('toggle', renderRoomRoster);
+dom.settingsDialog.addEventListener('close', renderRoomRoster);
+dom.confirmLobbyDialog.addEventListener('close', () => {
+  if (dom.confirmLobbyDialog.open) return;
+  for (const list of [dom.confirmLobbyPlayers, dom.confirmLobbyWatchersList]) {
+    list.textContent = '';
+    list.dataset.identity = '';
+  }
+});
+dom.transferDialog.addEventListener('close', () => {
+  if (!dom.transferDialog.open) dom.transferOptionsList.textContent = '';
 });
 
 dom.btnSettingsClose.addEventListener('click', () => {
@@ -5795,6 +5842,7 @@ dom.optTurnTimer.addEventListener('change', () => {
   app.state.seq += 1;
   saveRulesToStorage();
   updateRulesSummaryPill();
+  if (dom.settingsDialog.open) renderSettingsDialog();
   broadcastState();
 });
 
@@ -5883,6 +5931,8 @@ for (const dlg of [dom.rulesDialog, dom.supportersDialog, dom.settingsDialog, do
 window.addEventListener('keydown', (event) => {
   if (app.displayMode === DISPLAY_MODE.MINIMIZED) return;
   if (dom.rulesDialog.open || dom.supportersDialog?.open || dom.settingsDialog.open || dom.victoryDialog.open || dom.confirmLobbyDialog.open || dom.removeDialog.open || dom.leaveDialog.open || dom.transferDialog?.open) return;
+  if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey ||
+      event.isComposing || event.repeat || event.target?.isContentEditable) return;
   const tag = event.target ? event.target.tagName : '';
   if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
 

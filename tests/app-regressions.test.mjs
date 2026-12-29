@@ -232,6 +232,10 @@ test('Match players dialog lists spectators and room roster marks Playing vs Wat
     const guestMeta = watcherRows.map((row) => row.children.map((c) => c.textContent).join(' ')).join(' | ');
     assert.ok(guestMeta.includes('Bot playing'), `Expected Bot playing status in watchers list, got: ${guestMeta}`);
 
+    assert.equal(app.el('room-roster-list').children.length, 0);
+    app.el('btn-confirm-lobby-no').click();
+    app.el('room-roster-details').open = true;
+    app.el('btn-settings').click();
     const rosterTags = app.el('room-roster-list').children.map((li) => li.children[2]?.textContent || '');
     assert.ok(rosterTags.some((t) => t.includes('Host') && t.includes('Playing')), `Expected Host · Playing, got: ${rosterTags}`);
     assert.equal(rosterTags.filter((t) => t === 'Watching').length, 2);
@@ -663,5 +667,45 @@ test('A burst of queued turns skips an obsolete roll and keeps the latest guest 
     assert.equal(app.el('turn-timer').hidden, false);
   } finally {
     app.stop();
+  }
+});
+
+test('Guest timer follows host settings while the dialog is open', async (t) => {
+  const app = await loadApp();
+  t.after(app.stop);
+  app.send({ cmd: 'ME', data: { id: 'guest', role: 'GUEST' } });
+  app.participants('host', 'guest');
+  app.send({ cmd: 'READY' });
+  const state = match();
+  app.el('btn-settings').click();
+  for (const seconds of [30, 0, 12]) {
+    state.rules.turnTimerSec = seconds;
+    state.seq++;
+    app.message('host', { type: 'STATE_SYNC', sessionId: 'timer', state: structuredClone(state), turnLeftMs: 8000 });
+    const select = app.el('opt-turn-timer');
+    assert.ok(await until(() => select.value === String(seconds)));
+    assert.equal(select.disabled, true);
+    assert.ok(app.el('settings-rules-summary').textContent.includes(seconds ? seconds + ' seconds per turn' : 'Relaxed'));
+  }
+});
+
+test('Sprint preview and kickoff agree as players join and leave', async (t) => {
+  const app = await loadApp();
+  t.after(app.stop);
+  app.send({ cmd: 'ME', data: { id: 'guest', role: 'GUEST' } });
+  app.participants('host', 'guest');
+  app.send({ cmd: 'READY' });
+  const lobby = createLobbyState('host');
+  lobby.rules.matchFormat = 'sprint';
+  Object.assign(lobby.seats.saffron, { type: 'human', ownerId: 'guest' });
+  const svg = app.el('board-mount').children[0].children[0];
+  const tokens = svg.children.find(n => n.getAttribute('id') === 'board-tokens');
+  const visible = () => tokens.children.filter(n => n.getAttribute('class').includes('board-token--ruby') && n.style.display !== 'none');
+  for (const [type, count] of [['empty', 3], ['bot', 2], ['empty', 3]]) {
+    lobby.seats.emerald.type = type;
+    lobby.seq++;
+    app.message('host', { type: 'STATE_SYNC', sessionId: 'preview', state: structuredClone(lobby) });
+    assert.ok(await until(() => visible().length === count));
+    assert.equal(startGame(lobby).state.sprintPieces, count);
   }
 });

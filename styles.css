@@ -697,22 +697,11 @@ select,
     transition: opacity 160ms ease;
   }
 
+  /* Keep the dashed rings static after the initial cue to avoid per-frame SVG layout. */
   .board-token.is-legal .board-token-pin {
     transform-box: fill-box;
     transform-origin: 50% 88%;
-    animation: token-legal-pulse 1.1s ease-in-out infinite;
-  }
-
-  .legal-halo {
-    transform-box: fill-box;
-    transform-origin: center;
-    animation: legal-halo-pulse 1.1s ease-in-out infinite;
-  }
-
-  .legal-ring {
-    transform-box: fill-box;
-    transform-origin: center;
-    animation: legal-spin 7s linear infinite;
+    animation: token-legal-pulse 650ms ease-in-out;
   }
 
   .hunter-ring,
@@ -721,33 +710,13 @@ select,
   .mystery-tile-ring {
     transform-box: fill-box;
     transform-origin: center;
-    animation: stakes-pulse 1.5s ease-in-out infinite;
+    animation: stakes-pulse 900ms ease-in-out;
   }
 }
 
 @keyframes stakes-pulse {
   0%, 100% { opacity: 0.65; transform: scale(0.96); }
   50% { opacity: 1; transform: scale(1.04); }
-}
-
-@keyframes legal-spin {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-@keyframes legal-halo-pulse {
-  0%, 100% {
-    transform: scale(0.95);
-    stroke-opacity: 0.84;
-  }
-  50% {
-    transform: scale(1.07);
-    stroke-opacity: 1;
-  }
 }
 
 @keyframes token-legal-pulse {
@@ -1120,7 +1089,7 @@ select,
 
 @media (prefers-reduced-motion: no-preference) {
   .roll-hand-cue:not([hidden]) {
-    animation: tap-hand-cue 1.25s ease-in-out infinite;
+    animation: tap-hand-cue 1.25s ease-in-out 2;
   }
 }
 
@@ -3520,8 +3489,8 @@ body.is-minimized .app-shell {
   }
 }
 
-/* Any phone-sized window: icon-only header and a compact turn card */
-@media (max-width: 639px), (max-height: 520px) {
+/* Keep the header on one row above stacked player pods. */
+@media (max-width: 719px), (max-height: 520px) {
   /* Player card: color mark and pieces home on one line, full-width name below */
   .player-item,
   .player-item.is-active {
@@ -5007,16 +4976,18 @@ body.is-minimized .app-shell {
 }
 
 /* =====================================================================
-   Turn Signals: pulsing active yard ("colour up down") + golden roll arrow
+   Turn signals and low-time warning
    ===================================================================== */
 @keyframes yardTurnPulse {
-  0%, 100% { opacity: 0.0; }
-  50% { opacity: 0.14; }
+  0% { opacity: 0; }
+  50% { opacity: 0.18; }
+  100% { opacity: 0.10; }
 }
 
 @keyframes yardTurnBorder {
-  0%, 100% { opacity: 0.25; }
-  50% { opacity: 0.72; }
+  0% { opacity: 0.25; }
+  50% { opacity: 0.85; }
+  100% { opacity: 0.65; }
 }
 
 @keyframes rollArrowLeft {
@@ -5029,15 +5000,6 @@ body.is-minimized .app-shell {
   50% { transform: translateY(-50%) scaleX(-1) translateX(4px); }
 }
 
-@keyframes activeDieGlow {
-  0%, 100% {
-    box-shadow: 0 0 0 2px rgba(251, 191, 36, 0.28), 0 4px 12px rgba(0, 0, 0, 0.34);
-  }
-  50% {
-    box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.58), 0 5px 15px rgba(251, 191, 36, 0.22);
-  }
-}
-
 .yard-turn-signal {
   opacity: 0;
 }
@@ -5047,11 +5009,13 @@ body.is-minimized .app-shell {
 }
 
 .board-inner.is-time-low .yard-turn-signal {
-  animation: yardTurnPulse 0.95s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  opacity: 0.10;
+  animation: yardTurnPulse 0.95s ease-in-out;
 }
 
 .board-inner.is-time-low .yard-turn-border {
-  animation: yardTurnBorder 0.95s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  opacity: 0.65;
+  animation: yardTurnBorder 0.95s ease-in-out;
 }
 
 .corner-pod.is-active.is-time-low .pod-timer-sec {
@@ -5084,12 +5048,14 @@ body.is-minimized .app-shell {
 /* On vertical stack (mobile/split): arrow sits cleanly outside the pod facing the die */
 .corner-pod--left .pod-roll-arrow {
   right: -32px;
-  animation: rollArrowLeft 1.2s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  transform: translateY(-50%);
+  animation: rollArrowLeft 1.2s cubic-bezier(0.45, 0, 0.55, 1) 2;
 }
 
 .corner-pod--right .pod-roll-arrow {
   left: -32px;
-  animation: rollArrowRight 1.2s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  transform: translateY(-50%) scaleX(-1);
+  animation: rollArrowRight 1.2s cubic-bezier(0.45, 0, 0.55, 1) 2;
 }
 
 /* On wide desktop side-docked pods: keep arrow pointing at the outer side so it never overlaps the board */
@@ -5097,13 +5063,15 @@ body.is-minimized .app-shell {
   .corner-pod--left .pod-roll-arrow {
     right: auto;
     left: -32px;
-    animation: rollArrowRight 1.2s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+    transform: translateY(-50%) scaleX(-1);
+    animation: rollArrowRight 1.2s cubic-bezier(0.45, 0, 0.55, 1) 2;
   }
 
   .corner-pod--right .pod-roll-arrow {
     left: auto;
     right: -32px;
-    animation: rollArrowLeft 1.2s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+    transform: translateY(-50%);
+    animation: rollArrowLeft 1.2s cubic-bezier(0.45, 0, 0.55, 1) 2;
   }
 }
 
@@ -5320,7 +5288,8 @@ body.is-minimized .app-shell {
 }
 
 .corner-pod.is-ready-roll .pod-die-slot .roll-btn {
-  animation: dieReadyPop 190ms cubic-bezier(0.22, 1, 0.36, 1) 1, activeDieGlow 2.2s cubic-bezier(0.45, 0, 0.55, 1) 190ms infinite;
+  box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.58), 0 4px 12px rgba(0, 0, 0, 0.34);
+  animation: dieReadyPop 190ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @keyframes dieReadyPop {
@@ -5330,12 +5299,17 @@ body.is-minimized .app-shell {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .yard-turn-signal {
+  .pod-timer-fill,
+  .turn-timer-fill {
+    transition: none;
+  }
+
+  .board-inner.is-time-low .yard-turn-signal {
     animation: none;
     opacity: 0.16;
   }
 
-  .yard-turn-border {
+  .board-inner.is-time-low .yard-turn-border {
     animation: none;
     opacity: 0.65;
   }
@@ -5388,11 +5362,13 @@ body.is-minimized .app-shell {
   pointer-events: none;
   z-index: 12;
   filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.65));
-  animation: moveHandNudge 0.9s ease-in-out infinite;
+  transform: translate(-50%, -50%) rotate(-18deg);
+  animation: moveHandNudge 0.9s ease-in-out 2;
 }
 
 .move-hand-cue.is-right {
-  animation: moveHandNudgeRight 0.9s ease-in-out infinite;
+  transform: translate(-50%, -50%) scaleX(-1) rotate(-18deg);
+  animation: moveHandNudgeRight 0.9s ease-in-out 2;
 }
 
 .move-coach-label {
@@ -5420,15 +5396,8 @@ body.is-minimized .app-shell {
   .coach-dim-overlay,
   .coach-spot-ring,
   .move-hand-cue,
+  .move-hand-cue.is-right,
   .move-coach-label {
     animation: none;
-  }
-
-  .move-hand-cue {
-    transform: translate(-50%, -50%) rotate(-18deg);
-  }
-
-  .move-hand-cue.is-right {
-    transform: translate(-50%, -50%) scaleX(-1) rotate(-18deg);
   }
 }
