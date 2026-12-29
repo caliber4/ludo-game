@@ -137,7 +137,7 @@ export async function loadApp({ embedded = true, storage = {}, raf, reducedMotio
   const sent = (type) => posted.filter((p) => p.cmd === 'MESSAGE' && p.data?.type === type).map((p) => p.data);
   return {
     el: (id) => doc.getElementById(id),
-    key: (key) => emit(winListeners, 'keydown', { key, target: doc.body, preventDefault() {} }),
+    key: (key, options = {}) => emit(winListeners, 'keydown', { key, target: doc.body, preventDefault() {}, ...options }),
     refocus: () => emit(docListeners, 'visibilitychange'),
     send,
     sent,

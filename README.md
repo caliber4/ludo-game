@@ -11,10 +11,11 @@ A colorful, lacquered-tabletop Ludo game built specifically for the Free4Talk Ex
 - Automatic audio muting whenever Free4Talk sends `DISPLAY_MODE: "MINIMIZED"`.
 - Uses Free4Talk profile iframes (`external-app-client.html`) for participant names and avatars with zero personal data collection, no login, and no monetization.
 - Online only: opened outside a Free4Talk room it explains where to play, and it keeps retrying when a room is slow to answer. Guests see a waiting screen if the host closes the app.
-- One fixed clock per turn (20s by default) that never pauses. Players who disconnect get 20 seconds to return, then their turns are skipped until they do; the host can remove them.
+- Fast start opens with one piece on the track. Full game starts all four in the yard. Sprint uses three pieces each with two players and two each with more players.
+- One fixed clock per turn (12s by default) that never pauses. Players who disconnect get 20 seconds to return, then their turns are skipped until they do; the host can remove them.
 - Bundled CC0 1.0 Public Domain sound effects (`assets/sounds/`) from Kenney's Casino Audio and Music Jingles packs (dice shake, dice throw, piece hops, capture knock, chimes, victory fanfare) with Web Audio fallback and automatic muting when `DISPLAY_MODE` is `MINIMIZED`.
-- Tumbling dice anticipation (~730ms), configurable turn countdown timer (`Off` / `10s` / `15s` / `20s` / `30s`) with auto-roll/auto-move, parabolic hop physics with squash-and-stretch, capture hitstop + return-to-yard arc, board callout banners, safe-star shimmer, and home/victory confetti bursts.
-- Full keyboard support (`Space` or `R` to roll, `Tab`/`Enter` or `1` to `4` to move, `Escape` to close dialogs) and `prefers-reduced-motion` support.
+- Tumbling dice anticipation (~730ms), configurable turn countdown timer (`Relaxed (2 minutes)` / `10s` / `12s` / `15s` / `20s` / `30s`) with auto-roll/auto-move, parabolic hop physics with squash-and-stretch, capture hitstop + return-to-yard arc, board callout banners, safe-star shimmer, and home/victory confetti bursts.
+- Keyboard support (`Space` or `R` to roll, `F` for Focus Roll, `1` or `2` to keep a die, `Tab`/`Enter` or `1` to `4` to move, `Escape` to close dialogs) and `prefers-reduced-motion` support.
 
 ## Free4Talk Publishing Metadata
 

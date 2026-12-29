@@ -1,6 +1,6 @@
 # ENGINE.md — `js/ludo-engine.js` Reference
 
-Pure deterministic state engine (`2722` lines, zero DOM dependencies). All exported state transitions clone input state via `cloneState(state)` and return `{ state, error, event }` (except `resetToLobby(state)` which returns `next` directly).
+Pure deterministic state engine (zero DOM dependencies). All exported state transitions clone input state via `cloneState(state)` and return `{ state, error, event }` (except `resetToLobby(state)` which returns `next` directly).
 
 ## 1. Colors, Geometry & Coordinates
 
@@ -27,16 +27,16 @@ Pure deterministic state engine (`2722` lines, zero DOM dependencies). All expor
 - `RUSH_DURATION_SEC = 300`, `MAX_CHARGE = 3`.
 - `TEAM_PARTNER`: `{ ruby: 'saffron', saffron: 'ruby', emerald: 'sapphire', sapphire: 'emerald' }`.
 - `DEFAULT_RULES` (`L187-205`):
-  `tripleSixForfeit: true`, `autoMoveSingle: true`, `captureBonus: true`, `finishBonus: true`, `turnTimerSec: 20` (`0|10|15|20|30`), `diceMode: 'lively'`, `matchFormat: 'sprint'`, `captureToHome: false`, `chargeEnabled: true` (Focus Roll), `blockadeEnabled: false`, `firstWinnerEnds: false`, `teamMode: false`, `seatsLocked: false`, `allowBots: false`, `bountyEnabled: false`, `mysteryTilesEnabled: false`, `greedPenaltyEnabled: false`.
+  `tripleSixForfeit: true`, `autoMoveSingle: true`, `captureBonus: true`, `finishBonus: true`, `turnTimerSec: 12` (`0|10|12|15|20|30`), `diceMode: 'lively'`, `matchFormat: 'open'`, `captureToHome: false`, `chargeEnabled: true` (Focus Roll), `blockadeEnabled: false`, `firstWinnerEnds: false`, `teamMode: false`, `seatsLocked: false`, `allowBots: false`, `bountyEnabled: false`, `mysteryTilesEnabled: false`, `greedPenaltyEnabled: false`.
 
-## 3. State Schema (`createLobbyState`, `L588-620`)
+## 3. State Schema (`createLobbyState`, `L620-653`)
 
 ```
 phase: 'lobby' | 'playing' | 'finished'
 seq: number
 rules: { ...DEFAULT_RULES }
 seats: { [color]: { color, type: 'human'|'bot'|'empty', ownerId, label, botStyle, ready?, replacedOwnerId?, away? } }
-tokens: { [color]: [p0, p1, p2, p3] }          // sprint initializes p2=p3=56; open/rush initializes p0=0
+tokens: { [color]: [p0, p1, p2, p3] }          // Sprint marks unused pieces 56. Fast start and Rush set p0=0.
 turnOrder: Color[]
 currentColor: Color
 turnPhase: 'roll' | 'choose_die' | 'move'
@@ -89,7 +89,7 @@ rushDoublePoints: boolean
 
 ### Fair play rules
 
-- **Two-player Sprint** gives 3 pieces each (`state.sprintPieces`, fixed at `startGame`); with 2 pieces, 42% of simulated matches had no capture. Always read the count through `getFormatTokenCount`.
+- **Sprint** uses `getSprintPieceCount` for the lobby preview and kickoff. Two players get three pieces each. Larger matches get two each. During play `getFormatTokenCount` reads the fixed count so departures cannot change the goal.
 - **`state.roundStart`** is true until the first roll of a round. The app ends a 5-minute game only then, so everyone has had the same number of turns.
 - **`finishAfterWinner(state)`** ends a match that has a winner; open places go by progress. Not for 2v2 or Rush.
 
@@ -113,15 +113,15 @@ rushDoublePoints: boolean
 
 | Symbol / Section | Lines |
 |---|---|
-| Geometry, `COLOR_META`, `DEFAULT_RULES` | `6-213` |
-| Progress, bags, director, telemetry | `214-373` |
-| Mystery tiles, `computeBountyTarget` | `374-514` |
-| Coordinates and hop paths | `515-569` |
-| `createLobbyState`, `startGame`, `resetToLobby` | `588-790` |
-| `getLegalMoves`, `getRollStakes` | `791-1023` |
-| Turn advance and dice | `1024-1289` |
-| `applyChoiceRoll`, `selectChoiceDie`, `applyRoll` | `1290-1526` |
-| `applyMove` | `1527-1993` |
-| `skipTurn`, `removePlayer`, `finishRushMatch` | `1994-2094` |
-| Bot AI | `2095-2612` |
-| `getTotalRollHistogram`, `computeMatchAwards` | `2613-2717` |
+| Geometry, defaults and Sprint count | `6-249` |
+| Progress, bags, director and telemetry | `250-400` |
+| Mystery tiles and bounty | `401-546` |
+| Coordinates and hop paths | `547-619` |
+| Lobby, start and reset | `620-880` |
+| Legal moves and roll stakes | `881-1080` |
+| Turn advance, dice and situation tracking | `1081-1810` |
+| Focus Roll, die selection and regular rolls | `1811-2070` |
+| Capture helpers, move effects and applyMove | `2071-2541` |
+| Skip, remove and finish | `2542-2723` |
+| Bot AI | `2724-3243` |
+| Histograms and awards | `3244-3348` |

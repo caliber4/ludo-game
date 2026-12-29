@@ -191,7 +191,7 @@ export const DEFAULT_RULES = {
   finishBonus: true,
   turnTimerSec: 12, // 0 = off, or 10 / 12 / 15 / 20 / 30
   diceMode: 'lively',
-  matchFormat: 'sprint',
+  matchFormat: 'open',
   captureToHome: false,
   chargeEnabled: true, // Focus Roll
   blockadeEnabled: false,
@@ -228,6 +228,11 @@ export const MAX_CHARGE = 3;
 const START_CHARGE = 2;
 /** Meter gained by a player whose piece is captured. Making a capture, a dead roll or a miss by one gives 1. */
 const CAPTURED_CHARGE = 2;
+
+// Lock this in at kickoff so a later departure cannot change the finish condition.
+export function getSprintPieceCount(playerCount) {
+  return playerCount === 2 ? 3 : 2;
+}
 
 export function getFormatTokenCount(state) {
   return state?.rules?.matchFormat === 'sprint' ? state.sprintPieces || 2 : TOKENS_PER_PLAYER;
@@ -733,7 +738,7 @@ export function startGame(state, rng = null) {
   }
   next.phase = 'playing';
   // Two players with two pieces each rarely meet, so a two-player Sprint gets a third.
-  next.sprintPieces = active.length === 2 ? 3 : 2;
+  next.sprintPieces = getSprintPieceCount(active.length);
   next.roundStart = true;
   next.rushLastRound = false;
   next.tokens = createFreshTokens(next.rules.matchFormat, next.sprintPieces);

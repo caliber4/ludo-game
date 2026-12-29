@@ -455,6 +455,11 @@ test('Board renderer corner labels and stacked token badges', () => {
   assert.equal(cornerLayer.children.filter((n) => n.tagName === 'BUTTON').length, 0);
   assert.ok(cornerLayer.children.length >= 2);
 
+  const nextPill = cornerLayer.children.find(pill => pill.dataset.color !== state.currentColor);
+  board.render({ ...state, currentColor: nextPill.dataset.color }, [], false);
+  assert.ok(cornerLayer.children.includes(nextPill), 'turn changes preserve profile frames');
+  assert.ok(nextPill.classList.contains('is-active'));
+
   // Two legal tokens on the same square fan out with distinct numbered badges and an x2 stack tag.
   state.tokens.ruby = [8, 8, -1, -1];
   state.dice = 2;

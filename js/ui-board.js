@@ -20,7 +20,7 @@ import {
   getRollStakes,
   isHomeUnlocked,
   isTokenShielded,
-} from './ludo-engine.js?v=20261227a';
+} from './ludo-engine.js?v=20261229c';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -556,8 +556,15 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
     calloutLayer.innerHTML = '';
   };
 
+  let calloutsEnabled = true;
+
+  const setCalloutsEnabled = (enabled) => {
+    calloutsEnabled = Boolean(enabled);
+    if (!calloutsEnabled) clearCallout();
+  };
+
   const showCallout = (text, tone = 'neutral') => {
-    if (!text) return;
+    if (!text || !calloutsEnabled) return;
     clearCallout();
     const pill = document.createElement('div');
     pill.className = `board-callout board-callout--${tone}`;
@@ -1051,7 +1058,7 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
       const isMine = callbacks.isSeatMine ? Boolean(callbacks.isSeatMine(color)) : false;
       const crownSvg = callbacks.getCornerCrownSvg ? callbacks.getCornerCrownSvg(color) : '';
       const labelText = callbacks.getSeatLabel ? callbacks.getSeatLabel(color) : COLOR_META[color].name;
-      const key = `${seat.type}:${seat.ownerId || ''}:${crownSvg ? 1 : 0}:${isLeft ? 1 : 0}:${isTop ? 1 : 0}:${labelText}`;
+      const key = `${seat.type}:${seat.ownerId || ''}:${isMine ? 1 : 0}:${crownSvg ? 1 : 0}:${isLeft ? 1 : 0}:${isTop ? 1 : 0}:${labelText}`;
 
       let pill = existing.get(color);
       if (pill && pill.dataset.key === key) {
@@ -1708,6 +1715,7 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
     getRotation: () => rotation,
     showCallout,
     clearCallout,
+    setCalloutsEnabled,
     showReaction,
     fireVictoryConfetti,
     previewMove: previewMoveByIndex,

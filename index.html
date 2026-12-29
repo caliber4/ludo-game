@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
     <title>Ludo Pro for Free4Talk</title>
-    <link rel="icon" type="image/png" href="./icon.png?v=20261227a" />
-    <link rel="stylesheet" href="./styles.css?v=20261227a" />
+    <link rel="icon" type="image/png" href="./icon.png?v=20261229c" />
+    <link rel="stylesheet" href="./styles.css?v=20261229c" />
   </head>
   <body>
     <a class="skip-link" href="#board-heading">Skip to board</a>
@@ -169,7 +169,7 @@
             <div class="turn-timer" id="turn-timer" hidden>
               <div class="turn-timer-head">
                 <span id="turn-timer-label">Time left</span>
-                <span class="turn-timer-val" id="turn-timer-val">20s</span>
+                <span class="turn-timer-val" id="turn-timer-val">12s</span>
               </div>
               <div class="turn-timer-track" aria-hidden="true">
                 <div class="turn-timer-fill" id="turn-timer-fill"></div>
@@ -241,8 +241,8 @@
                 <span class="setup-group-label">Game</span>
                 <div class="preset-row preset-row--four segmented-row" id="format-preset-row" role="group" aria-label="Match format">
                   <button type="button" class="preset-btn" data-format="classic" aria-pressed="false">Full game</button>
-                  <button type="button" class="preset-btn" data-format="open" aria-pressed="false">Fast start</button>
-                  <button type="button" class="preset-btn" data-format="sprint" aria-pressed="true">Sprint</button>
+                  <button type="button" class="preset-btn" data-format="open" aria-pressed="true">Fast start</button>
+                  <button type="button" class="preset-btn" data-format="sprint" aria-pressed="false">Sprint</button>
                   <button type="button" class="preset-btn" data-format="rush" aria-pressed="false">5 minutes</button>
                 </div>
                 <p class="panel-note" id="format-note"></p>
@@ -497,6 +497,10 @@
               <option value="0">Relaxed (2 minutes)</option>
             </select>
           </label>
+          <label class="toggle-row" for="set-callouts">
+            <input type="checkbox" id="set-callouts" checked />
+            <span>Show board pop-ups</span>
+          </label>
         </div>
 
         <div class="settings-section">
@@ -529,7 +533,7 @@
         </div>
 
         <div class="settings-section" id="settings-room" hidden>
-          <details class="rail-details">
+          <details class="rail-details" id="room-roster-details">
             <summary class="rail-details-summary">
               <span>In this room</span>
               <span class="rail-count-pill" id="room-roster-count">0</span>
@@ -611,6 +615,6 @@
 
     <div class="sr-only" id="live-announcer" aria-live="polite" aria-atomic="true"></div>
 
-    <script type="module" src="./js/app.js?v=20261227a"></script>
+    <script type="module" src="./js/app.js?v=20261229c"></script>
   </body>
 </html>

@@ -128,9 +128,15 @@ test('Keyboard: F uses the meter, 1 and 2 keep a number', async (t) => {
   const app = await loadHost(match());
   t.after(app.stop);
   await until(() => !app.el('move-picker').hidden);
+  for (const modifier of ['ctrlKey', 'metaKey', 'altKey', 'repeat', 'isComposing', 'defaultPrevented']) {
+    app.key('f', { [modifier]: true });
+    app.key('r', { [modifier]: true });
+  }
+  assert.equal(app.sent('ROLL_START').length, 0);
   app.key('f');
   assert.ok(await until(() => app.lastState()?.turnPhase === 'choose_die'));
   const { dice } = app.lastState().pendingChoice;
+  app.key('2', { metaKey: true });
   app.key('1');
   assert.ok(await until(() => app.lastState()?.turnPhase === 'move'));
   assert.equal(app.lastState().dice, dice[0]);
@@ -208,6 +214,7 @@ test('Making a capture earns a bar too', () => {
 
 test('A two-player Sprint has three pieces each, larger ones two', () => {
   const lobby = createLobbyState('host');
+  lobby.rules.matchFormat = 'sprint';
   assert.deepEqual(startGame(lobby).state.tokens.ruby, [-1, -1, -1, 56]);
   lobby.seats.emerald.type = 'human';
   lobby.seats.saffron.type = 'human';

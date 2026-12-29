@@ -24,6 +24,7 @@ import {
   getLegalMoves,
   getMoveLegs,
   getFormatTokenCount,
+  getSprintPieceCount,
   getFinishedTokenCount,
   getGlobalTrackIndex,
   STAR_TRACK_INDICES,
@@ -38,16 +39,17 @@ import {
   shouldBotUseCharge,
   MAX_CHARGE,
   activeSeatColors,
-} from './ludo-engine.js?v=20261227a';
-import { createBoardRenderer } from './ui-board.js?v=20261227a';
-import { createFree4TalkBridge, ROLE, DISPLAY_MODE } from './free4talk.js?v=20261227a';
-import { createSoundEngine } from './sound.js?v=20261227a';
-import { createDiceRenderer } from './dice-canvas.js?v=20261227a';
+} from './ludo-engine.js?v=20261229c';
+import { createBoardRenderer } from './ui-board.js?v=20261229c';
+import { createFree4TalkBridge, ROLE, DISPLAY_MODE } from './free4talk.js?v=20261229c';
+import { createSoundEngine } from './sound.js?v=20261229c';
+import { createDiceRenderer } from './dice-canvas.js?v=20261229c';
 
 const STORAGE_THEME = 'royal_ludo_theme';
 const STORAGE_MUTED = 'royal_ludo_muted';
 const STORAGE_VOLUME = 'royal_ludo_volume';
 const STORAGE_ROTATION = 'royal_ludo_rotation';
+const STORAGE_CALLOUTS = 'royal_ludo_callouts';
 const STORAGE_RULES = 'royal_ludo_rules_v3';
 const STORAGE_STATS = 'royal_ludo_stats';
 const STORAGE_HOST_SNAPSHOT = 'royal_ludo_host_snapshot';
@@ -296,6 +298,7 @@ const dom = {
   btnSettingsClose: document.getElementById('btn-settings-close'),
   setTheme: document.getElementById('set-theme'),
   setRotation: document.getElementById('set-rotation'),
+  setCallouts: document.getElementById('set-callouts'),
   setMuted: document.getElementById('set-muted'),
   setVolume: document.getElementById('set-volume'),
   setVolumeVal: document.getElementById('set-volume-val'),
@@ -331,6 +334,7 @@ const dom = {
   settingsTurn: document.getElementById('settings-turn'),
   settingsTurnText: document.getElementById('settings-turn-text'),
   btnSettingsTurn: document.getElementById('btn-settings-turn'),
+  rosterDetails: document.getElementById('room-roster-details'),
   settingsRoom: document.getElementById('settings-room'),
   settingsHistory: document.getElementById('settings-history'),
   settingsStats: document.getElementById('settings-stats'),
@@ -448,6 +452,7 @@ const app = {
   theme: 'dark',
   boardRotation: 0,
   rotationOffset: 0,
+  calloutsEnabled: true,
   botsEnabled: false,
   autoDefaultBotColor: null,
   consecutiveTimeouts: {},
@@ -584,6 +589,7 @@ function updateToolbarButtons() {
   const volPct = Math.round(sound.getVolume() * 100);
   dom.setTheme.value = app.theme;
   dom.setRotation.value = String(getEffectiveBoardRotation());
+  if (dom.setCallouts) dom.setCallouts.checked = app.calloutsEnabled;
   dom.setMuted.checked = userMuted;
   dom.setVolume.value = String(volPct);
   dom.setVolumeVal.textContent = `${volPct}%`;
@@ -624,7 +630,14 @@ function renderSupportersList() {
   });
 }
 
+function syncTurnTimerSetting() {
+  const value = String(app.state.rules.turnTimerSec ?? DEFAULT_RULES.turnTimerSec);
+  if (dom.optTurnTimer.value !== value) dom.optTurnTimer.value = value;
+  dom.optTurnTimer.disabled = !isAuthority();
+}
+
 function renderSettingsDialog() {
+  syncTurnTimerSetting();
   updateToolbarButtons();
   const isActive = app.state.phase === 'playing' || app.state.phase === 'finished';
   dom.settingsMatchRules.hidden = !isActive;
@@ -632,7 +645,7 @@ function renderSettingsDialog() {
   if (isActive) {
     const r = app.state.rules;
     const parts = [
-      FORMAT_NOTES[r.matchFormat] || FORMAT_NOTES.sprint,
+      FORMAT_NOTES[r.matchFormat] || FORMAT_NOTES.open,
       r.turnTimerSec > 0 ? `${r.turnTimerSec} seconds per turn.` : 'Relaxed: up to 2 minutes per turn.',
     ];
     if (r.captureToHome) parts.push('Capture a piece before going home.');
@@ -1377,8 +1390,7 @@ function getProfileElement(type, id, styleKey) {
   if (iframeCache.has(cacheKey)) {
     return iframeCache.get(cacheKey);
   }
-  const isCornerActive = styleKey === 'corner-active';
-  const isCorner = styleKey === 'corner' || isCornerActive;
+  const isCorner = styleKey === 'corner';
   const isPod = styleKey === 'pod';
   const isTurn = styleKey === 'turn';
   const color = isMine
@@ -3314,8 +3326,6 @@ function renderLobbyPanel() {
   dom.optSeatsLocked.checked = Boolean(app.state.rules.seatsLocked);
   if (dom.rowEnableBots) dom.rowEnableBots.hidden = !isHost;
   if (dom.optEnableBots) dom.optEnableBots.checked = botsOn;
-  dom.optTurnTimer.value = String(app.state.rules.turnTimerSec ?? DEFAULT_RULES.turnTimerSec);
-  dom.optTurnTimer.disabled = !isAuthority();
   updateRulesSummaryPill();
 
   const waitingGuests = isHost ? getUnseatedParticipants() : [];
@@ -3622,7 +3632,7 @@ function formatWinnerHeading(state) {
   return `${winnerName} wins`;
 }
 
-function renderTurnCard() {
+function renderTurnCard(isPodsMode) {
   const isFinished = app.state.phase === 'finished';
   const color = (isFinished && app.state.rankings[0]) || app.state.currentColor;
   const meta = COLOR_META[color];
@@ -3636,11 +3646,10 @@ function renderTurnCard() {
   dom.turnEmblem.innerHTML = renderShapeSvg(meta.shape);
 
   const seatLabel = sanitizeSeatLabel(seat?.label);
-  const isPodsMode = app.state.phase === 'playing' && !(app.mode === 'f4t' && app.ownerMissing);
-  const useTurnProfile =
-    !isFinished && !isPodsMode && app.mode === 'f4t' && seat?.type === 'human' && seat.ownerId && !seatLabel;
+  // The pod layout hides the turn header. Its profiles would reload on every turn.
+  const showAvatar = !isPodsMode && !isFinished && app.mode === 'f4t' && seat?.type === 'human' && seat.ownerId;
+  const useTurnProfile = showAvatar && !seatLabel;
   if (dom.turnAvatar) {
-    const showAvatar = !isFinished && !isPodsMode && app.mode === 'f4t' && seat?.type === 'human' && seat.ownerId;
     dom.turnAvatar.hidden = !showAvatar;
     if (showAvatar) {
       const avKey = `av:${seat.ownerId}:${app.theme}`;
@@ -4055,7 +4064,8 @@ function getRotatedCorner(color) {
   return { isLeft: rx < 7.5, isTop: ry < 7.5 };
 }
 
-function makePodSpacer(slotKey) {
+function getPodSpacer(existing, slotKey) {
+  if (existing?.className === 'corner-pod-spacer' && existing.dataset.slot === slotKey) return existing;
   const spacer = document.createElement('div');
   spacer.className = 'corner-pod-spacer';
   spacer.dataset.slot = slotKey;
@@ -4072,9 +4082,10 @@ function renderCornerPods() {
     if (dom.btnRoll && dom.diceZone && dom.btnRoll.parentElement !== dom.diceZone) {
       dom.diceZone.appendChild(dom.btnRoll);
     }
-    for (const ref of cornerPodRefs.values()) {
-      ref.timerTrack.hidden = true;
-      ref.timerSec.textContent = '';
+    if (cornerPodRefs.size) {
+      dom.boardPodsTop.textContent = '';
+      dom.boardPodsBottom.textContent = '';
+      cornerPodRefs.clear();
     }
     return;
   }
@@ -4312,7 +4323,11 @@ function renderCornerPods() {
   }
 
   const syncRow = (rowEl, leftKey, leftNode, rightKey, rightNode) => {
-    const desired = [leftNode || makePodSpacer(leftKey), rightNode || makePodSpacer(rightKey)];
+    // Replacing even an empty spacer detaches its sibling's avatar iframe.
+    const desired = [
+      leftNode || getPodSpacer(rowEl.children[0], leftKey),
+      rightNode || getPodSpacer(rowEl.children[1], rightKey),
+    ];
     const same =
       rowEl.children.length === 2 &&
       rowEl.children[0] === desired[0] &&
@@ -4329,6 +4344,7 @@ function renderCornerPods() {
 }
 
 function renderPlayersList() {
+  const showProfiles = !dom.playersPanel.hidden;
   const active = activeSeatColors(app.state);
   const presentIds = getPresentParticipantIds();
   const existing = new Map();
@@ -4386,8 +4402,7 @@ function renderPlayersList() {
     const isChamp = isSeatChampion(color);
     const champStreak = isChamp ? app.champion.streak || 1 : 0;
     const seatLabel = sanitizeSeatLabel(seat.label);
-    const showProfiles = !dom.playersPanel?.hidden;
-    const identityKey = `${showProfiles ? 1 : 0}:${seat.type}:${seat.ownerId || ''}:${seat.replacedOwnerId || ''}:${seat.botStyle || ''}:${seatLabel}:${app.mode}:${app.theme}:${isMe ? 1 : 0}:${isOffline ? 1 : 0}:${showBotBtn ? 1 : 0}:${showHandToBot ? 1 : 0}:${canReclaim ? 1 : 0}:${canTakeOver ? 1 : 0}:${showRemoveBtn ? 1 : 0}:${showLeaveBtn ? 1 : 0}:${isChamp ? champStreak : 0}`;
+    const identityKey = `${showProfiles}:${seat.type}:${seat.ownerId || ''}:${seat.replacedOwnerId || ''}:${seat.botStyle || ''}:${seatLabel}:${app.mode}:${app.theme}:${isMe ? 1 : 0}:${isOffline ? 1 : 0}:${showBotBtn ? 1 : 0}:${showHandToBot ? 1 : 0}:${canReclaim ? 1 : 0}:${canTakeOver ? 1 : 0}:${showRemoveBtn ? 1 : 0}:${showLeaveBtn ? 1 : 0}:${isChamp ? champStreak : 0}`;
 
     let li = existing.get(color);
     if (!li || li.dataset.identity !== identityKey) {
@@ -4614,6 +4629,10 @@ function renderRoomRoster() {
   if (dom.roomRosterCount) {
     dom.roomRosterCount.textContent = String(app.participants.length);
   }
+  if (!dom.settingsDialog.open || !dom.rosterDetails.open) {
+    if (dom.roomRosterList.children.length) dom.roomRosterList.textContent = '';
+    return;
+  }
   dom.roomRosterNote.textContent = 'Everyone here has Ludo Pro open.';
 
   const existing = new Map();
@@ -4633,7 +4652,6 @@ function renderRoomRoster() {
       .map((seat) => seat.ownerId)
   );
 
-  const showProfiles = Boolean(dom.settingsDialog?.open);
   for (const p of app.participants) {
     const statusLabel = isMatchActive
       ? seatedIds.has(p.id)
@@ -4644,7 +4662,7 @@ function renderRoomRoster() {
         : 'Guest';
     const roleLabel = p.role === ROLE.OWNER && isMatchActive ? `Host · ${statusLabel}` : statusLabel;
     const isMe = app.mode === 'f4t' && Boolean(app.me?.id) && p.id === app.me.id;
-    const identityKey = `${showProfiles ? 1 : 0}:${p.id}:${roleLabel}:${app.theme}:${isMe ? 1 : 0}`;
+    const identityKey = `${p.id}:${roleLabel}:${app.theme}:${isMe ? 1 : 0}`;
     let li = existing.get(p.id);
     if (!li || li.dataset.identity !== identityKey) {
       if (li) li.remove();
@@ -4654,10 +4672,10 @@ function renderRoomRoster() {
       li.dataset.identity = identityKey;
       const av = document.createElement('span');
       av.className = 'player-avatar-slot';
-      if (showProfiles) av.appendChild(getProfileElement('avatar', p.id, 'roster'));
+      av.appendChild(getProfileElement('avatar', p.id, 'roster'));
       const nm = document.createElement('span');
       nm.className = 'player-name-slot';
-      if (showProfiles) nm.appendChild(getProfileElement('name', p.id, 'roster'));
+      nm.appendChild(getProfileElement('name', p.id, 'roster'));
       const roleTag = document.createElement('span');
       roleTag.className = 'player-role-tag';
       roleTag.textContent = roleLabel;
@@ -5084,7 +5102,7 @@ function renderAll() {
   dom.btnResync.hidden = isConnecting || app.mode !== 'f4t' || isAuthority();
 
   if (isActive && !isConnecting) {
-    const labels = { classic: 'Full game', open: 'Fast start', rush: '5 minutes' };
+    const labels = { classic: 'Full game', sprint: 'Sprint', rush: '5 minutes' };
     const parts = [labels[app.state.rules.matchFormat], app.state.rules.teamMode ? 'Teams' : ''].filter(Boolean);
     dom.matchModeBadge.textContent = parts.join(', ');
     dom.matchModeBadge.hidden = parts.length === 0;
@@ -5092,11 +5110,24 @@ function renderAll() {
     dom.matchModeBadge.hidden = true;
   }
 
+  // A hidden iframe still runs its own Free4Talk client. Release inactive panels.
+  if (!isLobby && dom.lobbySeats.children.length) dom.lobbySeats.textContent = '';
+  if (!isLobby && dom.waitingRoomList?.children.length) {
+    dom.waitingRoomList.textContent = '';
+    dom.waitingRoomList.dataset.identity = '';
+  }
+  if (isLobby && dom.playerList.children.length) dom.playerList.textContent = '';
+  if (app.state.phase !== 'finished' && dom.standingsList.children.length) {
+    dom.standingsList.textContent = '';
+    if (dom.victorySpotlight) dom.victorySpotlight.textContent = '';
+  }
+  if (dom.settingsDialog.open) renderSettingsDialog();
+  else syncTurnTimerSetting();
   if (!isConnecting) {
     if (isLobby) {
       renderLobbyPanel();
     } else {
-      renderTurnCard();
+      renderTurnCard(isPodsMode);
       renderPlayersList();
       renderMoveLog();
     }
@@ -5110,7 +5141,13 @@ function renderAll() {
     app.state.phase === 'playing' && app.state.turnPhase === 'move' && isLocalUsersTurn()
       ? getLegalMoves(app.state, app.state.currentColor, app.state.dice)
       : [];
-  board.render(app.state, legalMoves, isLocalUsersTurn(), {
+  // Preview seat changes without mutating the host's state or a guest snapshot.
+  let boardState = app.state;
+  if (isLobby && app.state.rules.matchFormat === 'sprint') {
+    const sprintPieces = getSprintPieceCount(activeSeatColors(app.state).length);
+    boardState = { ...app.state, sprintPieces, tokens: createFreshTokens('sprint', sprintPieces) };
+  }
+  board.render(boardState, legalMoves, isLocalUsersTurn(), {
     showFirstMoveCoach: !app.hasMovedOnce && !app.rollingAnim,
   });
   renderMovePicker(legalMoves);
@@ -5284,12 +5321,21 @@ dom.btnSettings.addEventListener('click', () => {
   renderRoomRoster();
 });
 
-dom.btnSettingsClose.addEventListener('click', () => {
-  dom.settingsDialog.close();
-  renderRoomRoster();
+dom.rosterDetails.addEventListener('toggle', renderRoomRoster);
+dom.settingsDialog.addEventListener('close', renderRoomRoster);
+dom.confirmLobbyDialog.addEventListener('close', () => {
+  if (dom.confirmLobbyDialog.open) return;
+  for (const list of [dom.confirmLobbyPlayers, dom.confirmLobbyWatchersList]) {
+    list.textContent = '';
+    list.dataset.identity = '';
+  }
+});
+dom.transferDialog.addEventListener('close', () => {
+  if (!dom.transferDialog.open) dom.transferOptionsList.textContent = '';
 });
 
-dom.settingsDialog?.addEventListener('close', () => {
+dom.btnSettingsClose.addEventListener('click', () => {
+  dom.settingsDialog.close();
   renderRoomRoster();
 });
 
@@ -5304,6 +5350,13 @@ dom.setRotation.addEventListener('change', () => {
   app.rotationOffset = (((rot - base) % 4) + 4) % 4;
   updateToolbarButtons();
   renderAll();
+});
+
+dom.setCallouts?.addEventListener('change', () => {
+  app.calloutsEnabled = Boolean(dom.setCallouts.checked);
+  board.setCalloutsEnabled(app.calloutsEnabled);
+  writeStorage(STORAGE_CALLOUTS, String(app.calloutsEnabled));
+  updateToolbarButtons();
 });
 
 dom.setMuted.addEventListener('change', () => {
@@ -5879,6 +5932,7 @@ dom.optTurnTimer.addEventListener('change', () => {
   app.state.seq += 1;
   saveRulesToStorage();
   updateRulesSummaryPill();
+  if (dom.settingsDialog.open) renderSettingsDialog();
   broadcastState();
 });
 
@@ -5968,6 +6022,8 @@ for (const dlg of [dom.rulesDialog, dom.supportersDialog, dom.settingsDialog, do
 window.addEventListener('keydown', (event) => {
   if (app.displayMode === DISPLAY_MODE.MINIMIZED) return;
   if (dom.rulesDialog.open || dom.supportersDialog?.open || dom.settingsDialog.open || dom.victoryDialog.open || dom.confirmLobbyDialog.open || dom.removeDialog.open || dom.leaveDialog.open || dom.transferDialog?.open) return;
+  if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey ||
+      event.isComposing || event.repeat || event.target?.isContentEditable) return;
   const tag = event.target ? event.target.tagName : '';
   if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
 
@@ -6013,6 +6069,8 @@ if (Number.isFinite(savedVol)) {
   sound.setVolume(Math.max(0, Math.min(100, savedVol)) / 100);
 }
 sound.setUserMuted(readStorage(STORAGE_MUTED, 'false') === 'true');
+app.calloutsEnabled = readStorage(STORAGE_CALLOUTS, 'true') !== 'false';
+board.setCalloutsEnabled(app.calloutsEnabled);
 app.rotationOffset = 0;
 const savedStats = readJsonStorage(STORAGE_STATS, null);
 if (savedStats && typeof savedStats === 'object') {
