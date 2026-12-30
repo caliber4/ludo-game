@@ -5620,7 +5620,13 @@ body.is-minimized .app-shell {
   background: currentColor;
   transform: rotate(-45deg);
 }
-#guide-more > summary { cursor: pointer; padding-block: 9px; color: var(--accent-solid); font-weight: 700; }
+#guide-more > summary, #app-guide > summary { cursor: pointer; padding-block: 9px; color: var(--accent-solid); font-weight: 700; }
+#app-guide { scroll-margin-top: 56px; font-size: .92rem; line-height: 1.45; }
+.app-guide-content { display: grid; gap: 14px; padding: 4px 0 12px; }
+.app-guide-content h3 { margin: 0 0 4px; font-size: 1rem; }
+.app-guide-content p { margin: 0 0 7px; color: var(--ink-secondary); }
+.app-guide-content strong { color: var(--ink-primary); }
+.app-guide-link { width: 100%; text-align: left; }
 #guide-more .dialog-subhead { margin-block: 12px 6px; }
 @media (max-height: 500px), (max-width: 390px) {
   #rules-dialog .dialog-body { padding: 0 12px 12px; gap: 8px; }

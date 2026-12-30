@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
     <title>Ludo Pro for Free4Talk</title>
-    <link rel="icon" type="image/png" href="./icon.png?v=20261230p" />
-    <link rel="stylesheet" href="./styles.css?v=20261230p" />
+    <link rel="icon" type="image/png" href="./icon.png?v=20261230r" />
+    <link rel="stylesheet" href="./styles.css?v=20261230r" />
   </head>
   <body>
     <a class="skip-link" href="#board-heading">Skip to board</a>
@@ -372,6 +372,32 @@
             <figcaption><strong>Example</strong><span id="guide-example"></span></figcaption>
           </figure>
         </section>
+        <details id="app-guide">
+          <summary>App guide · settings and controls</summary>
+          <div class="app-guide-content">
+            <section><h3>Performance mode</h3>
+              <p>Use this if the game feels slow, especially on a laptop.</p>
+              <p>Tap the lightning button in the header, or turn on <strong>Performance mode</strong> in Settings. Tap again to turn it off.</p>
+              <p>Animations are skipped and player photos are replaced with simpler icons on your device. Other players and the game rules are unaffected. Your choice is saved on this device.</p>
+              <p>To hide the header button, turn off <strong>Show Performance button in header</strong> in Settings. You can turn it back on there.</p>
+            </section>
+            <section><h3>Choose a game</h3>
+              <p>The host chooses a game and assigns seats in the lobby. Choose <strong>How to play</strong> beside the game menu for its goal and rules. Team Match needs four seats. Red and Yellow are Team A, and Green and Blue are Team B.</p>
+            </section>
+            <section><h3>Theme and board direction</h3>
+              <p>In Settings, choose a theme for your device or turn the board to a direction that is easier to read. These choices do not change anyone else’s view.</p>
+            </section>
+            <section><h3>Turn timer</h3>
+              <p>The host can set the turn timer in Settings. Keep an eye on the countdown. Opening a guide or Settings does not pause it. When time runs out, the game takes an automatic action.</p>
+            </section>
+            <section><h3>Sound and board pop-ups</h3>
+              <p>Use the sound button in the header to mute or unmute. Settings also has volume and a switch for board pop-ups. These are your own display and sound preferences.</p>
+            </section>
+            <section><h3>Connection and seats</h3>
+              <p>If you disconnect, reopen the app to rejoin your seat. If a bot has taken it, use <strong>Lobby → Reclaim</strong> when available. If the host leaves, another player can temporarily run the match.</p>
+            </section>
+          </div>
+        </details>
         <details id="guide-more">
           <summary>Full rules</summary>
         <section id="strategy-guide" hidden>
@@ -544,6 +570,7 @@
             <span>Performance mode</span>
           </label>
           <p class="panel-note">Skip animations and replace board photos with initials on this device.</p>
+          <button type="button" class="secondary-btn app-guide-link" id="btn-app-guide">App guide · how the controls work</button>
           <label class="toggle-row" for="set-performance-shortcut">
             <input type="checkbox" id="set-performance-shortcut" checked />
             <span>Show Performance button in header</span>
@@ -666,6 +693,6 @@
 
     <div class="sr-only" id="live-announcer" aria-live="polite" aria-atomic="true"></div>
 
-    <script type="module" src="./js/app.js?v=20261230p"></script>
+    <script type="module" src="./js/app.js?v=20261230r"></script>
   </body>
 </html>

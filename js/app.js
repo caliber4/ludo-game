@@ -39,16 +39,16 @@ import {
   shouldBotUseCharge,
   MAX_CHARGE,
   activeSeatColors,
-} from './ludo-engine.js?v=20261230p';
-import { createBoardRenderer } from './ui-board.js?v=20261230p';
-import { createFree4TalkBridge, ROLE, DISPLAY_MODE } from './free4talk.js?v=20261230p';
-import { createSoundEngine } from './sound.js?v=20261230p';
-import { createDiceRenderer } from './dice-canvas.js?v=20261230p';
+} from './ludo-engine.js?v=20261230r';
+import { createBoardRenderer } from './ui-board.js?v=20261230r';
+import { createFree4TalkBridge, ROLE, DISPLAY_MODE } from './free4talk.js?v=20261230r';
+import { createSoundEngine } from './sound.js?v=20261230r';
+import { createDiceRenderer } from './dice-canvas.js?v=20261230r';
 
 import {
   MODES, NUMBERS, strategyBoard, startStrategy, strategyMoves, playStrategy, automaticAction,
   removeStrategySeat, restoreStrategyAuthority, seatFor, privateView, contenders, ringCells, moveLimit,
-} from './strategy.js?v=20261230p';
+} from './strategy.js?v=20261230r';
 
 const STORAGE_PERFORMANCE_SHORTCUT = 'royal_ludo_performance_shortcut';
 const STORAGE_PERFORMANCE = 'royal_ludo_performance';
@@ -171,6 +171,7 @@ const SUPPORTER_STAR_SVG = `<svg viewBox="0 0 24 24" fill="currentColor" aria-hi
 // Optional `note` property can be added per supporter later if needed.
 const SUPPORTERS = [
   { name: 'Passenger', color: 'saffron', featured: true, note: 'Top supporter' },
+  { name: 'Pakhi', color: 'sapphire' },
   { name: 'Vector', color: 'ruby' },
   { name: 'Evolet', color: 'emerald' },
   { name: 'Virtuoso', color: 'saffron' },
@@ -291,6 +292,8 @@ const dom = {
   guideDemo: document.getElementById('guide-demo'),
   guideExample: document.getElementById('guide-example'),
   guideMore: document.getElementById('guide-more'),
+  appGuide: document.getElementById('app-guide'),
+  btnAppGuide: document.getElementById('btn-app-guide'),
   btnStart: document.getElementById('btn-start'),
   btnQuickBot: document.getElementById('btn-quick-bot'),
   playersPanel: document.getElementById('players-panel'),
@@ -5890,11 +5893,18 @@ function renderPlayGuide() {
 function openPlayGuide() {
   renderPlayGuide();
   dom.guideMore.open = false;
+  dom.appGuide.open = false;
   dom.rulesDialog.showModal();
   dom.rulesDialog.scrollTop = 0;
 }
 dom.btnHow.addEventListener('click', openPlayGuide);
 dom.btnRules.addEventListener('click', openPlayGuide);
+dom.btnAppGuide.addEventListener('click', () => {
+  dom.settingsDialog.close();
+  openPlayGuide();
+  dom.appGuide.open = true;
+  dom.appGuide.scrollIntoView?.({ block: 'start' });
+});
 
 dom.btnRulesClose.addEventListener('click', () => {
   dom.rulesDialog.close();
