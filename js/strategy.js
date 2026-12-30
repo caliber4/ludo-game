@@ -1,5 +1,5 @@
 // Pure, deterministic strategy rules. The host keeps strategyPrivate out of shared snapshots.
-import { COLOR_META, FINISH_POS, MAIN_TRACK, SAFE_TRACK_INDICES, STAR_TRACK_INDICES, activeSeatColors, cloneState, startGame } from './ludo-engine.js?v=20261230r';
+import { COLOR_META, FINISH_POS, MAIN_TRACK, SAFE_TRACK_INDICES, STAR_TRACK_INDICES, activeSeatColors, cloneState, startGame } from './ludo-engine.js?v=20261230s';
 
 export const MODES = {
   mind: {

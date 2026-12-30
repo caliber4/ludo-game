@@ -39,16 +39,16 @@ import {
   shouldBotUseCharge,
   MAX_CHARGE,
   activeSeatColors,
-} from './ludo-engine.js?v=20261230r';
-import { createBoardRenderer } from './ui-board.js?v=20261230r';
-import { createFree4TalkBridge, ROLE, DISPLAY_MODE } from './free4talk.js?v=20261230r';
-import { createSoundEngine } from './sound.js?v=20261230r';
-import { createDiceRenderer } from './dice-canvas.js?v=20261230r';
+} from './ludo-engine.js?v=20261230s';
+import { createBoardRenderer } from './ui-board.js?v=20261230s';
+import { createFree4TalkBridge, ROLE, DISPLAY_MODE } from './free4talk.js?v=20261230s';
+import { createSoundEngine } from './sound.js?v=20261230s';
+import { createDiceRenderer } from './dice-canvas.js?v=20261230s';
 
 import {
   MODES, NUMBERS, strategyBoard, startStrategy, strategyMoves, playStrategy, automaticAction,
   removeStrategySeat, restoreStrategyAuthority, seatFor, privateView, contenders, ringCells, moveLimit,
-} from './strategy.js?v=20261230r';
+} from './strategy.js?v=20261230s';
 
 const STORAGE_PERFORMANCE_SHORTCUT = 'royal_ludo_performance_shortcut';
 const STORAGE_PERFORMANCE = 'royal_ludo_performance';
@@ -803,14 +803,14 @@ function clearHelloRetryTimers() {
   app.helloRetryTimers = [];
 }
 
-function requestResyncFromOwner({ retry = true } = {}) {
+function requestResyncFromOwner({ retry = true, passive = false } = {}) {
   if (app.mode !== 'f4t' || isAuthority()) return;
   clearHelloRetryTimers();
   const sendHello = () => {
     if (app.mode !== 'f4t' || isAuthority() || app.ownerMissing) return;
     const ownerId = findOwnerId();
     if (ownerId) {
-      bridge.sendTcp(ownerId, { type: 'HELLO_REQUEST' });
+      bridge.sendTcp(ownerId, { type: passive ? 'STATE_REQUEST' : 'HELLO_REQUEST' });
     }
   };
   sendHello();
@@ -962,7 +962,14 @@ function updateTurnTimerBar() {
       return;
     }
     stopTurnTimer();
-    if (!isAuthority() || app.state.phase !== 'playing') {
+    if (app.state.phase !== 'playing') return;
+    if (!isAuthority()) {
+      // Allow the host to resolve the timeout before asking for a lost update.
+      app.helloRetryTimers.push(window.setTimeout(() => {
+        if (!app.turnDeadline && !app.rollingAnim && !board.isAnimating() && app.state.phase === 'playing') {
+          requestResyncFromOwner({ passive: true });
+        }
+      }, 1200));
       return;
     }
     const color = app.state.currentColor;
@@ -1027,10 +1034,7 @@ function startGuestRollRecovery() {
     app.guestSentRoll = false;
     dom.dieFace.classList.remove('is-rolling', 'is-waiting-roll');
     renderAll();
-    const ownerId = findOwnerId();
-    if (ownerId) {
-      requestResyncFromOwner({ retry: false });
-    }
+    requestResyncFromOwner({ passive: true });
   }, 3500);
 }
 
@@ -2177,6 +2181,10 @@ function handleOwnerMessage(from, msg) {
     receiveStrategy(from, msg);
     return;
   }
+  if (msg.type === 'STATE_REQUEST') {
+    bridge.sendTcp(from, buildSyncMessage(true, from));
+    return;
+  }
   if (msg.type === 'HELLO_REQUEST') {
     let clearedAway = false;
     if (app.state.phase === 'playing') {
@@ -2419,7 +2427,10 @@ function handleGuestMessage(from, msg) {
     const deadline = msg.turnLeftMs > 0 ? Date.now() + Number(msg.turnLeftMs) : 0;
     // Queued behind any move still animating here, so a fast message is not dropped.
     app.guestSyncQueue = app.guestSyncQueue.then(() => {
-      if (deadline && msg.seq === app.state.seq) startTurnTimer(deadline);
+      if (deadline && msg.seq === app.state.seq) {
+        clearHelloRetryTimers();
+        startTurnTimer(deadline);
+      }
     });
     return;
   }
@@ -2682,6 +2693,7 @@ function showIncomingReaction(color, reactionId) {
 
 /** Plays every leg of a completed move. Resolves false if a newer animation replaced it. */
 async function animateCompletedMove(move, ev) {
+  if (app.displayMode === DISPLAY_MODE.MINIMIZED) return { completed: true, captureSoundPlayed: false };
   let captureSoundPlayed = false;
   const legs = getMoveLegs(move);
   for (const [i, leg] of legs.entries()) {
@@ -2765,7 +2777,7 @@ async function runDiceTumble(ev, { quickFinish = false, preview = false, already
   const token = ++app.diceRollToken;
   board.clearCallout();
   const reduced =
-    app.performanceMode || document.hidden ||
+    app.performanceMode || app.displayMode === DISPLAY_MODE.MINIMIZED || document.hidden ||
     (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 
   app.rollingAnim = true;
@@ -3045,8 +3057,18 @@ async function playRollResult(res) {
   }
 
   // Run dramatic dice tumble while showing current player's card before advancing turn.
-  const ok = await runDiceTumble(ev);
-  if (!ok) return;
+  const tumble = runDiceTumble(ev);
+  const rollToken = app.diceRollToken;
+  // A rendering failure must not discard a roll already saved by this host.
+  try {
+    await tumble;
+  } catch (error) {
+    if (rollToken !== app.diceRollToken) return;
+    console.warn('Skipping dice animation', error);
+    app.rollingAnim = false;
+    dom.dieFace.classList.remove('is-rolling', 'is-waiting-roll');
+  }
+  if (rollToken !== app.diceRollToken || !isAuthority()) return;
 
   commitRolledState(res.state);
   app.displayDice = ev.type === 'choice_roll' ? 0 : ev.dice;
@@ -3098,13 +3120,21 @@ async function executeMove(tokenIndex) {
   broadcastState();
 
   const moveToken = ++app.moveAnimToken;
-  const animRes = await animateCompletedMove(res.state.lastMove, ev);
-  if (!animRes || !animRes.completed || moveToken !== app.moveAnimToken) return;
+  let animRes;
+  try {
+    animRes = await animateCompletedMove(res.state.lastMove, ev);
+  } catch (error) {
+    if (moveToken !== app.moveAnimToken) return;
+    console.warn('Skipping move animation', error);
+    board.cancelAnimation();
+  }
+  // The move was already broadcast. Always hand off unless superseded.
+  if (moveToken !== app.moveAnimToken || !isAuthority()) return;
 
   if (ev && ev.type !== 'enter') {
     showEventCallout(ev);
   }
-  if (!animRes.captureSoundPlayed || ev?.type !== 'capture') {
+  if (!animRes?.captureSoundPlayed || ev?.type !== 'capture') {
     playEventSound(ev);
   }
   announce(ev ? ev.message : '');

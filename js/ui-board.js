@@ -20,7 +20,7 @@ import {
   getRollStakes,
   isHomeUnlocked,
   isTokenShielded,
-} from './ludo-engine.js?v=20261230r';
+} from './ludo-engine.js?v=20261230s';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -1465,6 +1465,19 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
     renderCornerHud(state, Boolean(renderOpts.canRoll));
   };
 
+  // Once frames stop, finish the whole move instead of waiting per hop.
+  let stalledToken = -1;
+  const moveFrame = (tick, token) => {
+    if (stalledToken === token || isPageHidden()) {
+      tick(performance.now(), true);
+      return;
+    }
+    nextFrame((now, stalled) => {
+      if (stalled && token === animToken) stalledToken = token;
+      tick(now, stalled);
+    });
+  };
+
   const animateArc = (node, startX, startY, endX, endY, peakLift, endScale, durationMs, token) =>
     new Promise((resolve) => {
       const start = performance.now();
@@ -1481,13 +1494,13 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
         const sPop = 1 + Math.sin(t * Math.PI) * 0.14;
         setTransform(node, x, linearY - lift, endScale * sPop, endScale * sPop);
         if (t < 1) {
-          nextFrame(tick);
+          moveFrame(tick, token);
         } else {
           setTransform(node, endX, endY, endScale, endScale);
           resolve();
         }
       };
-      nextFrame(tick);
+      moveFrame(tick, token);
     });
 
   const squashBounce = (node, x, y, baseScale, token) =>
@@ -1503,13 +1516,13 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
         const bounce = Math.sin(t * Math.PI);
         setTransform(node, x, y, baseScale * (1 + bounce * 0.15), baseScale * (1 - bounce * 0.13));
         if (t < 1) {
-          nextFrame(tick);
+          moveFrame(tick, token);
         } else {
           setTransform(node, x, y, baseScale, baseScale);
           resolve();
         }
       };
-      nextFrame(tick);
+      moveFrame(tick, token);
     });
 
   const cancelAnimation = () => {
@@ -1590,14 +1603,14 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
         const scale = 0.94 + Math.sin(t * Math.PI) * 0.04;
         setTransform(node, x, y - lift, scale, scale);
         if (t < 1) {
-          nextFrame(tick);
+          moveFrame(tick, token);
         } else {
           const [ex, ey] = waypoints[maxIdx];
           setTransform(node, ex, ey, 0.94, 0.94);
           resolve();
         }
       };
-      nextFrame(tick);
+      moveFrame(tick, token);
     });
 
   const animateMove = async (color, tokenIndex, fromPos, toPos, onStepSound, opts = {}) => {
@@ -1645,6 +1658,7 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
         const [tx, ty] = path[0];
         await animateArc(node, curX, curY, tx, ty, 0.82, 0.96, 260, myToken);
         if (myToken !== animToken) return false;
+        if (stalledToken === myToken || isPageHidden()) return true;
         onStepSound?.(0);
         spawnRipple(tx, ty, pal.fill, 0.78);
         await squashBounce(node, tx, ty, 0.96, myToken);
@@ -1661,6 +1675,7 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
           const hopDur = isFinalBlow ? 240 : isCrescendo ? 160 : 110;
           await animateArc(node, curX, curY, tx, ty, hopLift, targetScale, hopDur, myToken);
           if (myToken !== animToken) return false;
+          if (stalledToken === myToken || isPageHidden()) return true;
           onStepSound?.(i);
           if (isLast) {
             spawnRipple(tx, ty, pal.fill, isHighPayoff ? 0.82 : 0.66);

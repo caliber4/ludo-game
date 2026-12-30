@@ -535,3 +535,61 @@ test('A returning host picks up the newer match, but never takes one from a play
   assert.equal(state.seats.ruby.away, undefined, 'the host is back in their seat');
   assert.ok(state.seq > newerSeq);
 });
+
+test('a missed handoff prompts a read-only sync and stops retrying on reply', async () => {
+  const state = midMatch();
+  const guest = await watch('bo', state, ['host', 'bo']);
+  guest.message('host', { type: 'TURN_TIMER', seq: state.seq, turnLeftMs: 1000 });
+  await advance(1500);
+  assert.equal(guest.outbox('STATE_REQUEST').length, 0);
+  await advance(3000);
+  assert.equal(guest.outbox('STATE_REQUEST').length, 2);
+  guest.message('host', { type: 'STATE_SYNC', forceSync: true, state, turnLeftMs: 12000 });
+  await advance(7250);
+  assert.equal(guest.outbox('STATE_REQUEST').length, 2);
+  assert.equal(guest.$('turn-timer-val').textContent, '5s');
+});
+
+test('a passive state request leaves a bot covering a player in place', async () => {
+  const app = await resume(midMatch({ rules: { allowBots: true } }), ['host', 'bo']);
+  app.message('bo', { type: 'HAND_TO_BOT', color: 'saffron' });
+  const seq = app.sync().state.seq;
+  app.message('bo', { type: 'STATE_REQUEST' });
+  assert.equal(app.sync().forceSync, true);
+  assert.equal(app.sync().state.seq, seq);
+  assert.equal(app.sync().state.seats.saffron.type, 'bot');
+});
+
+test('an on-time update cancels recovery after a guest countdown expires', async () => {
+  const state = midMatch();
+  const guest = await watch('bo', state, ['host', 'bo']);
+  guest.message('host', { type: 'TURN_TIMER', seq: state.seq, turnLeftMs: 1000 });
+  await advance(1500);
+  guest.message('host', { type: 'STATE_SYNC', state: applyRoll(state, 3).state, turnLeftMs: 12000 });
+  await advance(8000);
+  assert.equal(guest.outbox('STATE_REQUEST').length, 0);
+});
+
+test('missing roll results trigger bounded retries without repeating the roll', async () => {
+  const state = midMatch({ currentColor: 'saffron' });
+  const guest = await watch('bo', state, ['host', 'bo']);
+  guest.click('btn-roll');
+  await advance(15000);
+  assert.equal(guest.outbox('ROLL_DICE').length, 1);
+  assert.equal(guest.outbox('STATE_REQUEST').length, 4);
+});
+
+test('a missing move reply restores piece controls without sending a second move', async () => {
+  const state = midMatch({ currentColor: 'saffron', turnPhase: 'move', dice: 3,
+    tokens: { saffron: [0, 10, -1, -1] } });
+  const guest = await watch('bo', state, ['host', 'bo']);
+  const picker = guest.$('move-picker');
+  picker.children[0].fire('click');
+  assert.equal(picker.hidden, true);
+  await advance(3600);
+  assert.equal(guest.outbox('STATE_REQUEST').length, 1);
+  guest.message('host', { type: 'STATE_SYNC', state, forceSync: true, turnLeftMs: 8000 });
+  await advance(100);
+  assert.equal(picker.hidden, false);
+  assert.equal(guest.outbox('MOVE_TOKEN').length, 1);
+});

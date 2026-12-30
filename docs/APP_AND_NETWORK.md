@@ -24,6 +24,7 @@ Covers `js/app.js`, `js/free4talk.js`, and `js/sound.js`.
 
 | Direction | `msg.type` | Channel | Purpose & Guards |
 |---|---|---|---|
+| Guest -> Owner | `STATE_REQUEST` | TCP | Requests a private, forced state sync without changing seats. Sent after a missed turn update or unanswered action, with bounded retries. |
 | Guest -> Owner | `HELLO_REQUEST` | TCP | Request `forceSync: true` `STATE_SYNC`; auto-reclaims bot-replaced seat if `seat.replacedOwnerId === from`, and clears `seat.away` |
 | Guest -> Owner | `JOIN_SEAT` | TCP | Lobby only, `!seatsLocked`, target seat `empty`; vacates prior seat |
 | Guest -> Owner | `LEAVE_SEAT` | TCP | Lobby only; clears own seat and label and adds `from` to `declinedAutoSeatIds` |

@@ -794,3 +794,53 @@ test('Sprint preview and kickoff agree as players join and leave', async (t) => 
     assert.equal(startGame(lobby).state.sprintPieces, count);
   }
 });
+
+test('a six-step move only waits once for a stalled frame source', async (t) => {
+  let frames = 0;
+  const app = await loadHost(match({ next: { ruby: 6, saffron: 2 },
+    tokens: { ruby: [0, F, F, F] } }), { raf: () => ++frames });
+  t.after(() => app.stop());
+  app.el('btn-roll').click();
+  assert.ok(await until(() => app.lastState()?.tokens.ruby[0] === 6));
+  assert.ok(await until(() => !app.el('btn-roll').disabled));
+  assert.equal(frames, 1);
+});
+
+test('a minimized host processes a guest move without drawing hops', async (t) => {
+  let frames = 0;
+  const state = match({ tokens: { saffron: [0, F, F, F] } });
+  state.currentColor = 'saffron';
+  const app = await loadHost(state, { raf: () => ++frames });
+  t.after(() => app.stop());
+  app.send({ cmd: 'DISPLAY_MODE', data: 'MINIMIZED' });
+  app.message('guest', { type: 'ROLL_DICE' });
+  assert.ok(await until(() => app.lastState()?.tokens.saffron[0] === 2));
+  assert.equal(frames, 0);
+  app.send({ cmd: 'DISPLAY_MODE', data: 'NORMAL' });
+  assert.equal(app.el('btn-roll').disabled, false);
+});
+
+test('a failed hop still unlocks the die and starts the next turn', async (t) => {
+  const app = await loadHost(match({ next: { ruby: 6, saffron: 2 },
+    tokens: { ruby: [0, F, F, F] } }), { raf: () => { throw new Error('frame unavailable'); } });
+  t.after(() => app.stop());
+  app.el('btn-roll').click();
+  assert.ok(await until(() => app.lastState()?.tokens.ruby[0] === 6 && !app.el('btn-roll').disabled));
+  assert.ok(app.sent('TURN_TIMER').at(-1).turnLeftMs > 0);
+  assert.equal(app.lastState().rollCount, 1);
+});
+
+test('a failed dice animation commits the saved roll once and enables moves', async (t) => {
+  const app = await loadHost(match({ tokens: { ruby: [0, 10, -1, -1] } }));
+  t.after(() => app.stop());
+  const matchMedia = window.matchMedia;
+  window.matchMedia = (...args) => {
+    window.matchMedia = matchMedia;
+    throw new Error('motion preferences unavailable');
+  };
+  app.el('btn-roll').click();
+  assert.ok(await until(() => app.lastState()?.turnPhase === 'move'));
+  assert.equal(app.lastState().rollCount, 1);
+  assert.equal(app.lastState().dice, 3);
+  assert.equal(app.el('move-picker').hidden, false);
+});
