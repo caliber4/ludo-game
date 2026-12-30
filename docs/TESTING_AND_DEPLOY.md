@@ -72,7 +72,7 @@ Focus Roll meter, two different numbers, the refund, the unchanged mix of number
 
 - **Icon**: `icon.png` (`48 x 48` 8-bit/color RGBA PNG, required by Free4Talk store).
 - **Audio (`assets/sounds/`)**: 11 CC0 1.0 MP3 clips (`chip-lay-1.mp3`, `chips-collide.mp3`, `dice-shake-1.mp3`, `dice-shake-2.mp3`, `dice-throw-1.mp3`, `forfeit.mp3`, `home-chime.mp3`, `safe-chime.mp3`, `six-chime.mp3`, `turn-alert.mp3`, `victory.mp3`) + `CREDITS-CC0.txt`.
-- **Cache-busting**. Keep nine `?v=` values in sync. Update the icon, stylesheet and entry module in `index.html`, the five module imports in `js/app.js` including `dice-canvas.js`, and the engine import in `js/ui-board.js`. Images and clips have independent versions.
+- **Cache-busting**. Keep eleven `?v=` values in sync. Update the icon, stylesheet and entry module in `index.html`, the six module imports in `js/app.js` including `dice-canvas.js`, and the engine imports in `js/ui-board.js` and `js/strategy.js`. Images and clips have independent versions.
 - **Performance check**. In a two-human harness match with default labels, expect four profile iframes per client. Opening Settings alone should leave that count unchanged. Expand In this room to load the roster, then close Settings and check that the count returns to four. Check a multi-piece move after the initial pulse settles for continuous SVG layout work.
 
 ## 4. Free4Talk Deployment Constraints

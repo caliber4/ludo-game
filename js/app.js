@@ -39,12 +39,21 @@ import {
   shouldBotUseCharge,
   MAX_CHARGE,
   activeSeatColors,
-} from './ludo-engine.js?v=20261229c';
-import { createBoardRenderer } from './ui-board.js?v=20261229c';
-import { createFree4TalkBridge, ROLE, DISPLAY_MODE } from './free4talk.js?v=20261229c';
-import { createSoundEngine } from './sound.js?v=20261229c';
-import { createDiceRenderer } from './dice-canvas.js?v=20261229c';
+} from './ludo-engine.js?v=20261230p';
+import { createBoardRenderer } from './ui-board.js?v=20261230p';
+import { createFree4TalkBridge, ROLE, DISPLAY_MODE } from './free4talk.js?v=20261230p';
+import { createSoundEngine } from './sound.js?v=20261230p';
+import { createDiceRenderer } from './dice-canvas.js?v=20261230p';
 
+import {
+  MODES, NUMBERS, strategyBoard, startStrategy, strategyMoves, playStrategy, automaticAction,
+  removeStrategySeat, restoreStrategyAuthority, seatFor, privateView, contenders, ringCells, moveLimit,
+} from './strategy.js?v=20261230p';
+
+const STORAGE_PERFORMANCE_SHORTCUT = 'royal_ludo_performance_shortcut';
+const STORAGE_PERFORMANCE = 'royal_ludo_performance';
+const THEMES = ['dark', 'light', 'wood', 'midnight', 'oled'];
+const darkTheme = theme => ['dark','midnight','oled'].includes(theme);
 const STORAGE_THEME = 'royal_ludo_theme';
 const STORAGE_MUTED = 'royal_ludo_muted';
 const STORAGE_VOLUME = 'royal_ludo_volume';
@@ -197,6 +206,8 @@ const REACTION_SVGS = {
 const dom = {
   matchModeBadge: document.getElementById('match-mode-badge'),
   connStatus: document.getElementById('conn-status'),
+  btnPerformance: document.getElementById('btn-performance'),
+  setPerformanceShortcut: document.getElementById('set-performance-shortcut'),
   btnSound: document.getElementById('btn-sound'),
   soundIcon: document.getElementById('sound-icon'),
   soundLabel: document.getElementById('sound-label'),
@@ -272,6 +283,14 @@ const dom = {
   optTurnTimer: document.getElementById('opt-turn-timer'),
   lobbyError: document.getElementById('lobby-error'),
   btnJoinMatch: document.getElementById('btn-join-match'),
+  btnHow: document.getElementById('btn-how'),
+  guideName: document.getElementById('guide-name'),
+  guideMeta: document.getElementById('guide-meta'),
+  guideGoal: document.getElementById('guide-goal'),
+  guideAction: document.getElementById('guide-action'),
+  guideDemo: document.getElementById('guide-demo'),
+  guideExample: document.getElementById('guide-example'),
+  guideMore: document.getElementById('guide-more'),
   btnStart: document.getElementById('btn-start'),
   btnQuickBot: document.getElementById('btn-quick-bot'),
   playersPanel: document.getElementById('players-panel'),
@@ -298,6 +317,16 @@ const dom = {
   btnSettingsClose: document.getElementById('btn-settings-close'),
   setTheme: document.getElementById('set-theme'),
   setRotation: document.getElementById('set-rotation'),
+  setPerformance: document.getElementById('set-performance'),
+  strategyMode: document.getElementById('strategy-mode'),
+  strategyControls: document.getElementById('strategy-controls'),
+  strategyPrompt: document.getElementById('strategy-prompt'),
+  strategyActions: document.getElementById('strategy-actions'),
+  strategyGuide: document.getElementById('strategy-guide'),
+  strategyTitle: document.getElementById('strategy-title'),
+  strategyInstructions: document.getElementById('strategy-instructions'),
+  diceGuide: document.getElementById('dice-guide'),
+  diceNote: document.getElementById('dice-note'),
   setCallouts: document.getElementById('set-callouts'),
   setMuted: document.getElementById('set-muted'),
   setVolume: document.getElementById('set-volume'),
@@ -518,11 +547,12 @@ function loadSavedRules() {
   if (!saved || typeof saved !== 'object') return { ...DEFAULT_RULES };
   return {
     ...DEFAULT_RULES,
-    matchFormat: ['classic', 'open', 'sprint', 'rush'].includes(saved.matchFormat) ? saved.matchFormat : DEFAULT_RULES.matchFormat,
+    matchFormat: ['classic', 'open', 'sprint', 'rush', ...Object.keys(MODES)].includes(saved.matchFormat) ? saved.matchFormat : DEFAULT_RULES.matchFormat,
     captureToHome: Boolean(saved.captureToHome),
     tripleSixForfeit: typeof saved.tripleSixForfeit === 'boolean' ? saved.tripleSixForfeit : DEFAULT_RULES.tripleSixForfeit,
     teamMode: Boolean(saved.teamMode),
     firstWinnerEnds: Boolean(saved.firstWinnerEnds),
+    knockoutTimerSec: [8,10,12,15,20,30].includes(saved.knockoutTimerSec) ? saved.knockoutTimerSec : 12,
     turnTimerSec: [0, 10, 12, 15, 20, 30].includes(Number(saved.turnTimerSec)) ? Number(saved.turnTimerSec) : DEFAULT_RULES.turnTimerSec,
   };
 }
@@ -553,7 +583,7 @@ function recordMatchStats(state) {
     if (!seat || seat.type !== 'human') continue;
     if (seat.ownerId === app.me.id) {
       myCaps += state.capturesCount?.[c] || 0;
-      if (winner === c || (state.rules?.teamMode && state.rankings?.slice(0, 2).includes(c))) {
+      if (state.strategy?.winners?.includes(c) || winner === c || (state.rules?.teamMode && state.rankings?.slice(0, 2).includes(c))) {
         myWon = true;
       }
     }
@@ -567,12 +597,14 @@ function recordMatchStats(state) {
 }
 
 function applyTheme(theme) {
-  app.theme = theme === 'light' ? 'light' : 'dark';
+  app.theme = THEMES.includes(theme) ? theme : 'dark';
   document.documentElement.setAttribute('data-theme', app.theme);
   writeStorage(STORAGE_THEME, app.theme);
-  iframeCache.clear(); // Refresh Free4Talk name iframe color for dark/light readability.
+  iframeCache.clear(); // Refresh Free4Talk profile text contrast.
+  app.turnTimerLastTier = '';
   updateToolbarButtons();
   renderAll();
+  updateTurnTimerBar();
 }
 
 function updateToolbarButtons() {
@@ -589,6 +621,11 @@ function updateToolbarButtons() {
   const volPct = Math.round(sound.getVolume() * 100);
   dom.setTheme.value = app.theme;
   dom.setRotation.value = String(getEffectiveBoardRotation());
+  dom.setPerformance.checked = !!app.performanceMode;
+  dom.setPerformanceShortcut.checked = app.showPerformanceShortcut;
+  dom.btnPerformance.hidden = !app.showPerformanceShortcut;
+  dom.btnPerformance.setAttribute('aria-pressed', String(!!app.performanceMode));
+  dom.btnPerformance.title = app.performanceMode ? 'Turn off performance mode' : 'Turn on performance mode';
   if (dom.setCallouts) dom.setCallouts.checked = app.calloutsEnabled;
   dom.setMuted.checked = userMuted;
   dom.setVolume.value = String(volPct);
@@ -631,7 +668,11 @@ function renderSupportersList() {
 }
 
 function syncTurnTimerSetting() {
-  const value = String(app.state.rules.turnTimerSec ?? DEFAULT_RULES.turnTimerSec);
+  const knockout = app.state.rules.matchFormat === 'knockout';
+  const value = knockout ? String(turnLimitMs() / 1000) : String(app.state.rules.turnTimerSec ?? DEFAULT_RULES.turnTimerSec);
+  for (const option of dom.optTurnTimer.options || []) {
+    option.hidden = option.disabled = knockout ? option.value === '0' : option.value === '8';
+  }
   if (dom.optTurnTimer.value !== value) dom.optTurnTimer.value = value;
   dom.optTurnTimer.disabled = !isAuthority();
 }
@@ -652,7 +693,10 @@ function renderSettingsDialog() {
     if (r.teamMode) parts.push('Teams: Red and Yellow against Green and Blue.');
     if (r.firstWinnerEnds) parts.push('The match ends at first place.');
     if (r.tripleSixForfeit) parts.push('Three 6s in a row lose the turn.');
-    dom.settingsRulesSummary.textContent = parts.join(' ');
+    const mode = MODES[r.matchFormat];
+    dom.settingsRulesSummary.textContent = mode
+      ? mode.name + '. ' + mode.note + (r.matchFormat === 'knockout' ? ' ' + turnLimitMs() / 1000 + 's rounds.' : ' ' + parts[1])
+      : parts.join(' ');
   }
   const { games, wins, captures } = app.stats;
   dom.settingsStats.textContent = `Your record on this device: ${games} played, ${wins} won, ${captures} captured.`;
@@ -706,6 +750,10 @@ function tryRestoreHostMatchSnapshot(hostId) {
   const snap = readJsonStorage(STORAGE_HOST_SNAPSHOT, null);
   if (!snap || typeof snap !== 'object') return false;
   if (String(snap.hostId || '') !== String(hostId)) return false;
+  if (snap.state?.strategy && !snap.state.strategy.roundMoves) {
+    clearHostMatchSnapshot();
+    return false;
+  }
   if (snap.state?.matchId) {
     app.lastHosted = { matchId: snap.state.matchId, hostEpoch: snap.state.hostEpoch || 0 };
     noteContactGap(Number(snap.savedAt) || 0, snap.state);
@@ -732,7 +780,7 @@ function tryRestoreHostMatchSnapshot(hostId) {
   // The host's own clock keeps running through a refresh. Guests could not act
   // while the host was gone, so their turn starts with full time again.
   const current = app.state.seats[app.state.currentColor];
-  app.turnClock = current?.ownerId === String(hostId) && snap.turnClock ? snap.turnClock : null;
+  app.turnClock = (app.state.strategy || current?.ownerId === String(hostId)) && snap.turnClock ? snap.turnClock : null;
   if (snap.state.rules?.matchFormat === 'rush' && app.rushEndsAt) {
     startRushTimer(app.rushEndsAt);
   }
@@ -860,8 +908,9 @@ function updateTurnTimerBar() {
   const isUrgent = remainSec <= 3;
   const isLowTime = remainSec > 0 && remainSec <= 5;
   const activeColor = app.state.phase === 'playing' ? app.state.currentColor : null;
+  const simultaneous = app.state.strategy?.simultaneous;
   const isPodsMode = app.state.phase === 'playing' && !(app.mode === 'f4t' && app.ownerMissing);
-  const tierKey = `${activeColor || ''}:${isWarn ? 1 : 0}:${isUrgent ? 1 : 0}:${isLowTime ? 1 : 0}`;
+  const tierKey = `${simultaneous ? app.state.strategy.locked.join(',') : ''}:${activeColor || ''}:${isWarn ? 1 : 0}:${isUrgent ? 1 : 0}:${isLowTime ? 1 : 0}`;
   const tierChanged = tierKey !== app.turnTimerLastTier;
   const secChanged = app.turnTimerVal !== remainSec;
   const scaleChanged = scaleStr !== app.turnTimerLastScale;
@@ -873,7 +922,7 @@ function updateTurnTimerBar() {
     dom.turnTimer.classList.toggle('is-urgent', isUrgent);
     dom.boardMount?.classList?.toggle('is-time-low', Boolean(activeColor && isLowTime));
     for (const [color, ref] of cornerPodRefs.entries()) {
-      const show = color === activeColor;
+      const show = simultaneous ? !app.state.strategy.out.includes(color) && !app.state.strategy.locked.includes(color) : color === activeColor;
       ref.timerTrack.hidden = !show;
       ref.pod.classList.toggle('is-time-low', show && isLowTime);
       ref.timerTrack.classList.toggle('is-warning', show && isWarn);
@@ -882,25 +931,20 @@ function updateTurnTimerBar() {
   }
   if (secChanged) {
     app.turnTimerVal = remainSec;
-    dom.turnTimerVal.textContent = `${remainSec}s`;
-    if (activeColor) {
-      const activeRef = cornerPodRefs.get(activeColor);
-      if (activeRef) activeRef.timerSec.textContent = `${remainSec}s`;
-    }
+    dom.turnTimerVal.textContent = remainSec + 's';
     renderTurnReminders();
-  } else if (tierChanged && activeColor) {
-    const activeRef = cornerPodRefs.get(activeColor);
-    if (activeRef) activeRef.timerSec.textContent = `${remainSec}s`;
   }
   if (scaleChanged || tierChanged) {
     app.turnTimerLastScale = scaleStr;
-    if (!isPodsMode) {
-      dom.turnTimerFill.style.transform = scaleStr;
+    if (!isPodsMode) dom.turnTimerFill.style.transform = scaleStr;
+  }
+  for (const ref of cornerPodRefs.values()) {
+    if (ref.timerTrack.hidden) {
+      if (tierChanged) ref.timerSec.textContent = '';
+      continue;
     }
-    if (activeColor) {
-      const activeRef = cornerPodRefs.get(activeColor);
-      if (activeRef) activeRef.timerFill.style.transform = scaleStr;
-    }
+    if (secChanged || tierChanged) ref.timerSec.textContent = remainSec + 's';
+    if (scaleChanged || tierChanged) ref.timerFill.style.transform = scaleStr;
   }
 
   if (remainSec > 0 && remainSec <= 5 && remainSec !== app.lastTickSec) {
@@ -920,6 +964,10 @@ function updateTurnTimerBar() {
     }
     const color = app.state.currentColor;
     const seat = app.state.seats[color];
+    if (app.state.strategy) {
+      expireStrategyTurn();
+      return;
+    }
     if (seat?.away) {
       executeSkip(color);
       return;
@@ -984,6 +1032,7 @@ function startGuestRollRecovery() {
 }
 
 function turnLimitMs() {
+  if (app.state.rules.matchFormat === 'knockout') return (app.state.rules.knockoutTimerSec || 12) * 1000;
   return (Number(app.state.rules.turnTimerSec) || RELAXED_TURN_SEC) * 1000;
 }
 
@@ -993,6 +1042,7 @@ function isIdlePlayer(color) {
 }
 
 function turnKey(state) {
+  if (state.strategy) return state.matchId + '/' + state.rollCount;
   return [state.rollCount, state.skipCount || 0, state.turnPhase, state.currentColor, state.lastMove?.seq ?? 0].join(':');
 }
 
@@ -1010,7 +1060,7 @@ function resolveTurnDeadline(color, limitMs) {
     saveHostMatchSnapshot();
   }
   const { endsAt, capAt } = app.turnClock;
-  if (!app.state.seats[color].away) return endsAt;
+  if (app.state.strategy || !app.state.seats[color].away) return endsAt;
   const until = app.awayUntil[color] || now;
   return capAt ? Math.min(until, capAt) : until;
 }
@@ -1022,13 +1072,17 @@ function startTurnTimer(syncedDeadlineMs = 0) {
   if (app.rollingAnim || board.isAnimating()) return;
   const color = app.state.currentColor;
   const seat = app.state.seats[color];
-  if (!seat || seat.type !== 'human') return;
+  if (!seat || (seat.type !== 'human' && !app.state.strategy)) return;
   const limitMs = turnLimitMs();
 
   const deadline = isAuthority() ? resolveTurnDeadline(color, limitMs) : syncedDeadlineMs;
   if (!deadline) return;
+  if (!isAuthority() && app.state.strategy) {
+    // Retain the deadline if this guest takes over while the owner is away.
+    app.turnClock = { key: turnKey(app.state), endsAt: deadline, capAt: deadline };
+  }
   app.turnDeadline = deadline;
-  app.turnDurationMs = seat.away ? RECONNECT_GRACE_MS : Math.max(limitMs, 1);
+  app.turnDurationMs = seat.away && !app.state.strategy ? RECONNECT_GRACE_MS : Math.max(limitMs, 1);
   app.turnTimerVal = null;
   dom.turnTimerLabel.textContent = seat.away ? 'Reconnecting' : 'Time left';
   app.turnTimerInterval = window.setInterval(updateTurnTimerBar, 200);
@@ -1099,11 +1153,12 @@ function becomeActingHost() {
   app.botsEnabled = Boolean(app.state.rules.allowBots);
   app.consecutiveTimeouts = {};
   app.awayUntil = {};
-  app.turnClock = null;
+  if (!app.state.strategy) app.turnClock = null;
   if (app.state.rules.matchFormat === 'rush') startRushTimer(Date.now() + Math.max(1, app.pausedRushMs));
   pushLog(`${getSeatName(COLORS.find((c) => app.state.seats[c].ownerId === app.me.id))} is running the match while the host is away.`);
   showNotice('The host is away, so your device is running the match. Keep Ludo Pro open.', { tone: 'info' });
   updateConnectionLabel();
+  ensureStrategyAuthority();
   syncF4tPresenceAndSeats(); // Marks the host's own seat away, like anyone else who leaves
   broadcastState({ forceSync: true });
   renderAll();
@@ -1114,6 +1169,7 @@ function becomeActingHost() {
 function handMatchBack() {
   const owner = app.participants.find((p) => p.role === ROLE.OWNER);
   const { state } = app;
+  const endsAt = state.strategy ? app.turnClock?.endsAt : 0;
   const message = {
     type: 'HOST_HANDBACK',
     state: { ...sanitizeStateForGuest(state) },
@@ -1130,7 +1186,9 @@ function handMatchBack() {
   updateConnectionLabel();
   for (const delay of [0, 1000, 2500]) {
     window.setTimeout(() => {
-      if (!isAuthority() && app.state.hostEpoch === state.hostEpoch) bridge.sendTcp(owner.id, message);
+      if (!isAuthority() && app.state.hostEpoch === state.hostEpoch) {
+        bridge.sendTcp(owner.id, endsAt ? { ...message, turnLeftMs: remainingMs(endsAt) } : message);
+      }
     }, delay);
   }
 }
@@ -1150,9 +1208,24 @@ function isTrustedHandback(from, incoming, ours) {
   const ownsSeat = (id) => COLORS.some((c) => ours.seats?.[c]?.type === 'human' && ours.seats[c].ownerId === id);
   if (!ownsSeat(from)) return false;
   const areColors = (list) => Array.isArray(list) && new Set(list).size === list.length && list.every((c) => COLORS.includes(c));
+  if (incoming.strategyPrivate || !!incoming.strategy !== !!ours.strategy) return false;
+  if (incoming.strategy) {
+    const g = incoming.strategy;
+    if (g.pieces !== ours.strategy.pieces || g.arena !== ours.strategy.arena ||
+        !areColors(g.tired) || !g.stars || !g.firstHome || !g.lastHit || !g.roundMoves || !g.kept || !areColors(g.hitColors) || !areColors(g.played) || !areColors(g.shields) || g.simultaneous !== ours.strategy.simultaneous ||
+        ![52,28,16,8,4].includes(g.ring) || !g.blocked || !areColors(g.out) || !areColors(g.locked) || !areColors(g.penalties) ||
+        !areColors(incoming.turnOrder) || !Number.isSafeInteger(incoming.rollCount) ||
+        (incoming.phase === 'playing' && (incoming.turnPhase !== 'strategy' ||
+          !incoming.turnOrder.includes(incoming.currentColor) || g.out.includes(incoming.currentColor))) ||
+        ![g.hands, g.offers, g.allies, g.reveal].every(v => v && typeof v === 'object') ||
+        !Object.values(g.hands).every(hand => Array.isArray(hand) && hand.length <= 6 && hand.every(n => NUMBERS.includes(n))) ||
+        !Object.values(g.offers).every(c => COLORS.includes(c)) ||
+        !Object.values(g.allies).every(p => COLORS.includes(p?.color))) return false;
+  }
   return Number.isSafeInteger(incoming.hostEpoch) && Number.isSafeInteger(incoming.seq) &&
     ['lobby', 'playing', 'finished'].includes(incoming.phase) &&
-    ['roll', 'choose_die', 'move'].includes(incoming.turnPhase) &&
+    (incoming.turnPhase === 'strategy' ? Boolean(ours.strategy && incoming.strategy) :
+      ['roll', 'choose_die', 'move'].includes(incoming.turnPhase)) &&
     COLORS.includes(incoming.currentColor) &&
     (!incoming.dice || [1, 2, 3, 4, 5, 6].includes(incoming.dice)) &&
     areColors(incoming.rankings) &&
@@ -1187,6 +1260,10 @@ function acceptHandback(from, msg) {
   app.consecutiveTimeouts = {};
   app.awayUntil = {};
   app.turnClock = null;
+  if (incoming.strategy && incoming.phase === 'playing' && Number.isFinite(msg.turnLeftMs)) {
+    const endsAt = Date.now() + Math.max(0, Math.min(msg.turnLeftMs, turnLimitMs()));
+    app.turnClock = { key: turnKey(incoming), endsAt, capAt: endsAt };
+  }
   app.displayDice = incoming.dice || 0;
   app.state.seq += 1;
   for (const color of COLORS) {
@@ -1200,6 +1277,7 @@ function acceptHandback(from, msg) {
   }
   app.lastHosted = { matchId: incoming.matchId, hostEpoch: incoming.hostEpoch };
   showNotice('Welcome back. The match carried on while you were away.', { tone: 'info' });
+  ensureStrategyAuthority();
   pushLog('The host is back.');
   syncF4tPresenceAndSeats();
   broadcastState({ forceSync: true });
@@ -1207,9 +1285,10 @@ function acceptHandback(from, msg) {
   scheduleAutomation();
 }
 
-function sanitizeStateForGuest(state) {
+function sanitizeStateForGuest(state, recipient) {
   if (!state || typeof state !== 'object') return state;
-  const { diceBags: _hiddenBags, director: _hiddenDirector, ...publicState } = state;
+  const { diceBags, director, strategyPrivate, myTarget, myPick, ...publicState } = state;
+  if (strategyPrivate && recipient) Object.assign(publicState, privateView(state, recipient));
   return publicState;
 }
 
@@ -1337,7 +1416,7 @@ function updateChampionFromFinishedState(state) {
   if (!isAuthority() || !state || state.phase !== 'finished') return;
   if (app.lastChampionSeq === state.seq) return;
   app.lastChampionSeq = state.seq;
-  const winnerColor = state.rankings?.[0];
+  const winnerColor = state.strategy?.winners?.length > 1 ? null : state.rankings?.[0];
   const winnerSeat = winnerColor ? state.seats?.[winnerColor] : null;
   if (winnerSeat?.type === 'human' && winnerSeat.ownerId) {
     if (app.champion.ownerId === winnerSeat.ownerId) {
@@ -1350,13 +1429,13 @@ function updateChampionFromFinishedState(state) {
   }
 }
 
-function buildSyncMessage(forceSync) {
+function buildSyncMessage(forceSync, recipient) {
   updateChampionFromFinishedState(app.state);
   return {
     type: 'STATE_SYNC',
     sessionId: app.hostSessionId,
     forceSync: Boolean(forceSync),
-    state: sanitizeStateForGuest(app.state),
+    state: sanitizeStateForGuest(app.state, recipient),
     history: app.moveHistory.slice(0, 30),
     turnLeftMs: remainingMs(app.turnDeadline),
     rushLeftMs: app.state.phase === 'playing' && app.state.rules?.matchFormat === 'rush' ? remainingMs(app.rushEndsAt) : 0,
@@ -1369,7 +1448,9 @@ function broadcastState({ forceSync = false, targetIds = null } = {}) {
   saveHostMatchSnapshot();
   const targets = Array.isArray(targetIds) ? targetIds.filter((id) => id && id !== app.me.id) : getOtherParticipants();
   if (targets.length === 0) return;
-  bridge.sendTcp(targets, buildSyncMessage(forceSync));
+  if (app.state.strategyPrivate && app.state.strategy.simultaneous) {
+    for (const id of targets) bridge.sendTcp(id, buildSyncMessage(forceSync, id));
+  } else bridge.sendTcp(targets, buildSyncMessage(forceSync));
 }
 
 function broadcastTurnTimer() {
@@ -1394,12 +1475,12 @@ function getProfileElement(type, id, styleKey) {
   const isPod = styleKey === 'pod';
   const isTurn = styleKey === 'turn';
   const color = isMine
-    ? isCorner || app.theme === 'dark'
+    ? isCorner || darkTheme(app.theme)
       ? '#5CE1E6'
       : '#0A6E75'
     : isCorner
       ? '#FFFFFF'
-      : app.theme === 'dark'
+      : darkTheme(app.theme)
         ? '#F5F2F0'
         : '#16202E';
   const isVictory = styleKey === 'victory';
@@ -1445,6 +1526,10 @@ function seatDisplayName(color) {
 function isLocalUsersTurn() {
   if (app.state.phase !== 'playing') return false;
   if (app.ownerMissing) return false;
+  if (app.state.strategy?.simultaneous) {
+    const c = seatFor(app.state, app.me.id);
+    return !!c && !app.state.strategy.out.includes(c) && !app.state.strategy.locked.includes(c);
+  }
   const seat = app.state.seats[app.state.currentColor];
   if (!seat || seat.type !== 'human') return false;
   return seat.ownerId === app.me.id;
@@ -1576,7 +1661,8 @@ function isSeatChampion(color) {
 const board = createBoardRenderer(
   dom.boardMount,
   (tokenIndex) => {
-    handleMoveRequest(tokenIndex);
+    if (app.state.strategy) playSelectedPiece(tokenIndex);
+    else handleMoveRequest(tokenIndex);
   },
   {
     getSeatLabel: shortCornerSeatLabel,
@@ -1797,7 +1883,7 @@ function markSeatBack(color) {
   delete app.awayUntil[color];
   app.consecutiveTimeouts[color] = 0;
   const clock = app.turnClock;
-  if (app.state.currentColor === color && clock?.endsAt && clock.key === turnKey(app.state)) {
+  if (!app.state.strategy && app.state.currentColor === color && clock?.endsAt && clock.key === turnKey(app.state)) {
     clock.endsAt = Math.min(Math.max(clock.endsAt, Date.now() + REJOIN_MIN_MS), clock.capAt);
   }
   pushLog(`${name} is back.`);
@@ -1875,7 +1961,7 @@ function executeRemovePlayer(color, { reason = 'removed' } = {}) {
     if (reason === 'left' && ownerId !== app.me.id) app.declinedAutoSeatIds.add(ownerId);
     return;
   }
-  const res = removePlayer(app.state, color);
+  const res = app.state.strategy ? removeStrategySeat(app.state, color) : removePlayer(app.state, color);
   if (res.error) return;
   clearTimers();
   if (ownerId) {
@@ -1934,6 +2020,7 @@ const bridge = createFree4TalkBridge({
     if (wasOwnerMissing || me.role === ROLE.OWNER) {
       showNotice('');
     }
+    if (me.role === ROLE.OWNER) ensureStrategyAuthority();
     if (me.role === ROLE.OWNER && app.state.seats.ruby.ownerId === 'local-owner') {
       if (!tryRestoreHostMatchSnapshot(app.me.id)) {
         app.botsEnabled = false;
@@ -2083,6 +2170,10 @@ function handleOwnerMessage(from, msg) {
     return;
   }
 
+  if (msg.type === 'STRATEGY_ACTION') {
+    receiveStrategy(from, msg);
+    return;
+  }
   if (msg.type === 'HELLO_REQUEST') {
     let clearedAway = false;
     if (app.state.phase === 'playing') {
@@ -2109,7 +2200,7 @@ function handleOwnerMessage(from, msg) {
       }
       saveHostMatchSnapshot();
     }
-    bridge.sendTcp(from, buildSyncMessage(true));
+    bridge.sendTcp(from, buildSyncMessage(true, from));
     return;
   }
 
@@ -2516,7 +2607,7 @@ async function applyGuestStateSync(incoming, historyCopy, syncedTurnEndsAt, isNe
     if (isInitialGuestSync && isRollEventType) {
       app.lastProcessedRollKey = rollKey;
     }
-    if (!isInitialGuestSync && nextMove && nextMove.seq > prevMoveSeq && incoming.phase !== 'lobby') {
+    if (!incoming.strategy && !isInitialGuestSync && nextMove && nextMove.seq > prevMoveSeq && incoming.phase !== 'lobby') {
       let guardTimer = null;
       try {
         moveResult = await Promise.race([
@@ -2537,6 +2628,13 @@ async function applyGuestStateSync(incoming, historyCopy, syncedTurnEndsAt, isNe
     }
   }
 
+  pendingStrategy = null;
+  if (incoming.strategy && !isInitialGuestSync && isNewEvent && ev?.type === 'strategy' && nextMove?.seq === incoming.seq && nextMove.captures.length) {
+    board.showCallout(ev.message, 'capture');
+  }
+  if (incoming.strategy && !isInitialGuestSync && isNewEvent && ['reveal', 'pact'].includes(ev?.type)) {
+    board.showCallout(ev.message, 'safe');
+  }
   app.state = incoming;
   app.displayDice = incoming.dice || (ev?.type !== 'choice_roll' && shownDie) || 0;
   if (isNewEvent || isInitialGuestSync) {
@@ -2664,7 +2762,7 @@ async function runDiceTumble(ev, { quickFinish = false, preview = false, already
   const token = ++app.diceRollToken;
   board.clearCallout();
   const reduced =
-    document.hidden ||
+    app.performanceMode || document.hidden ||
     (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 
   app.rollingAnim = true;
@@ -3047,12 +3145,352 @@ function scheduleDieChoice(isStillValid = () => true) {
   app.autoMoveTimer = window.setTimeout(run, DIE_CHOICE_DELAY_MS);
 }
 
+// Strategy turns use the same authority, snapshot, timer and state queue as dice turns.
+let selectedNumber = 0;
+let selectionKey = '';
+let pendingStrategy = null;
+
+function nextContractRotation() {
+  const key = 'royal_ludo_contract_rotation';
+  const rotation = (Number(readStorage(key, '0')) || 0) % 6;
+  writeStorage(key, String(rotation + 1));
+  return rotation;
+}
+
+function createMatch() {
+  const id = app.state.rules.matchFormat;
+  return MODES[id] ? startStrategy(app.state, id === 'assassin' ? nextContractRotation() : 0) : startGame(app.state);
+}
+
+function commitStrategy(res) {
+  if (!res) return;
+  const previous = app.state.rollCount;
+  app.state = res.state;
+  if (res.event.type !== 'locked') pushLog(res.event.message);
+  announce(res.event.message);
+  if (['reveal', 'pact'].includes(res.event.type)) board.showCallout(res.event.message, 'safe');
+  else if (res.event.type === 'strategy' && app.state.lastMove?.seq === app.state.seq && app.state.lastMove.captures.length) board.showCallout(res.event.message, 'capture');
+  if (app.state.phase === 'finished') sound.playVictory();
+  else if (previous !== app.state.rollCount) sound.playStep();
+  renderAll();
+  scheduleAutomation();
+  broadcastState();
+}
+
+function receiveStrategy(from, msg) {
+  const s = app.state;
+  if (!isAuthority() || s.phase !== 'playing' || !s.strategy || msg.matchId !== s.matchId ||
+      msg.turn !== s.rollCount || msg.epoch !== s.hostEpoch || !s.strategyPrivate) return;
+  const c = seatFor(s, from);
+  if (!c || s.seats[c].away) return;
+  if (app.turnClock?.key === turnKey(s) && Date.now() >= app.turnClock.endsAt) {
+    expireStrategyTurn();
+    return;
+  }
+  const res = playStrategy(s, c, msg.action);
+  if (!res) {
+    if (from !== app.me.id) broadcastState({ forceSync: true, targetIds: [from] });
+    return;
+  }
+  app.consecutiveTimeouts[c] = 0;
+  commitStrategy(res);
+}
+
+function sendStrategy(action) {
+  const s = app.state;
+  if (pendingStrategy || !s.strategy || app.ownerMissing || s.phase !== 'playing') return;
+  const msg = { type: 'STRATEGY_ACTION', matchId: s.matchId, epoch: s.hostEpoch, turn: s.rollCount, action };
+  if (isAuthority()) return receiveStrategy(app.me.id, msg);
+  const owner = findOwnerId();
+  if (!owner || !bridge.sendTcp(owner, msg)) {
+    showNotice('Could not send. Reconnecting to the host.', { tone: 'info' });
+    requestResyncFromOwner({ retry: true });
+    return;
+  }
+  pendingStrategy = msg;
+  renderAll();
+  window.setTimeout(() => {
+    if (pendingStrategy !== msg) return;
+    pendingStrategy = null;
+    renderAll();
+    requestResyncFromOwner({ retry: true });
+  }, 2500);
+}
+
+function expireStrategyTurn() {
+  const s = app.state;
+  if (!isAuthority() || !s.strategy || s.phase !== 'playing') return;
+  if (s.strategy.simultaneous) {
+    let res;
+    for (const c of contenders(s)) {
+      if (!s.strategy.locked.includes(c)) res = playStrategy(res?.state || s, c, automaticAction(s, c), true);
+    }
+    commitStrategy(res);
+  } else {
+    const c = s.currentColor;
+    const action = s.seats[c].away ? { kind: 'skip' } : automaticAction(s, c);
+    commitStrategy(playStrategy(s, c, action, true));
+  }
+}
+
+function ensureStrategyAuthority() {
+  const s = app.state;
+  if (!s.strategy || s.strategyPrivate || !isAuthority() || s.phase !== 'playing') return;
+  restoreStrategyAuthority(s, s.rules.matchFormat === 'assassin' ? nextContractRotation() : 0);
+  if (s.strategy.simultaneous) pushLog('Host changed. Lock in again before time runs out.');
+}
+
+function scheduleStrategy() {
+  const s = app.state;
+  ensureStrategyAuthority();
+  const alive = contenders(s);
+  if (alive.every(c => s.seats[c].away)) {
+    app.botTimer = window.setTimeout(finishForInactivity, RECONNECT_GRACE_MS);
+    return;
+  }
+  startTurnTimer();
+  if (app.state !== s) return; // An expired restored clock already advanced play.
+  const simultaneous = s.strategy.simultaneous;
+  const bot = alive.find(c => s.seats[c].type === 'bot' &&
+    (simultaneous ? !s.strategy.locked.includes(c) : c === s.currentColor));
+  const accept = Object.entries(s.strategy.offers).find(([, c]) => s.seats[c].type === 'bot');
+  if (!bot && !accept) return;
+  app.botTimer = window.setTimeout(() => {
+    if (!isAuthority() || app.state !== s || s.phase !== 'playing') return;
+    if (accept) {
+      const res = playStrategy(s, accept[1], { kind: 'accept', other: accept[0] });
+      if (res) return commitStrategy(res);
+    }
+    if (bot) commitStrategy(playStrategy(s, bot, automaticAction(s, bot), true));
+  }, 650);
+}
+
+function playSelectedPiece(tokenIndex) {
+  if (isLocalUsersTurn() && selectedNumber) sendStrategy({ kind: 'move', n: selectedNumber, tokenIndex });
+}
+
+function chooseStrategyNumber(n) {
+  const s = app.state;
+  if (!isLocalUsersTurn() || pendingStrategy) return;
+  if (s.rules.matchFormat === 'mind' || s.strategy.dealing) {
+    if (s.strategy.dealing && contenders(s).length === 3 && n > 2) return;
+    if (s.strategy.blocked[seatFor(s,app.me.id)] !== n) sendStrategy({ kind: 'pick', n });
+    return;
+  }
+  if (!strategyMoves(s, seatFor(s,app.me.id), n).length) {
+    const hand = s.strategy.hands[s.currentColor];
+    if (hand?.includes(n) && !hand.some(k => strategyMoves(s, s.currentColor, k).length)) {
+      sendStrategy({ kind: 'discard', n });
+    }
+    return;
+  }
+  selectedNumber = n;
+  renderAll();
+  if (app.lastInputWasKey) dom.boardMount.querySelector?.('.token-hit-btn')?.focus();
+}
+
+function renderStrategyScore(el, c) {
+  const s = app.state;
+  const g = s.strategy;
+  const hand = g.hands[c];
+  const remaining = s.tokens[c].filter(p => p >= 0 && p < FINISH_POS).length;
+  const mind = s.rules.matchFormat === 'mind';
+  el.className = 'strategy-score' + (hand ? ' has-hand' : '');
+  if (g.out.includes(c)) {
+    el.className = 'strategy-score is-out';
+    el.textContent = 'Out';
+  } else if (mind) {
+    const pick = g.reveal[c];
+    if (!g.locked.includes(c) && pick && Object.values(g.reveal).filter(n => n === pick).length > 1) el.className += ' cancelled';
+    el.textContent = g.locked.includes(c) ? 'Set' : pick ? pick + ' → ' + g.gains[c] : '–';
+  }
+  else if (hand) {
+    el.textContent = '';
+    for (const n of NUMBERS) {
+      const pip = document.createElement('span');
+      pip.textContent = String(n);
+      pip.className = hand.includes(n) ? 'available' : 'spent';
+      el.appendChild(pip);
+    }
+    el.setAttribute('aria-label', 'Cards left: ' + hand.join(', '));
+  } else if (g.shields.includes(c) && !g.allies[c]) {
+    el.textContent = 'Shield';
+  } else if (g.allies[c]) {
+    el.className += ' ally';
+    el.textContent = COLOR_META[g.allies[c].color].name;
+  }
+  else el.textContent = g.arena ? remaining + ' left' : (g.pieces - remaining) + '/2';
+}
+
+function pactMenu(s, c) {
+  const g = s.strategy;
+  const choices = [];
+  const add = (kind, other, verb) => choices.push({ kind, other, label: verb + ' ' + COLOR_META[other].name });
+  if (g.allies[c]) add('break', g.allies[c].color, 'Break with');
+  else if (!g.penalties.includes(c)) {
+    for (const other of s.turnOrder) {
+      if (g.offers[other] === c) add('accept', other, 'Accept');
+      else if (c === s.currentColor && c !== other && !g.offered && !g.allies[other] &&
+               !s.seats[other].away && !g.penalties.includes(other)) add('offer', other, 'Ally with');
+    }
+  }
+  if (!choices.length) return;
+  const select = document.createElement('select');
+  select.setAttribute('aria-label', 'Alliance actions');
+  const incoming = choices.some(choice => choice.kind === 'accept');
+  const title = incoming ? 'Offer' : g.allies[c] ? 'Allied' : 'Pact';
+  select.className = 'pact-select' + (incoming ? ' has-offer' : '');
+  for (const label of [title, ...choices.map(choice => choice.label)]) {
+    const option = document.createElement('option');
+    option.textContent = label;
+    select.appendChild(option);
+  }
+  select.addEventListener('change', () => {
+    const choice = choices[select.selectedIndex - 1];
+    if (choice) sendStrategy({ kind: choice.kind, other: choice.other });
+  });
+  dom.strategyActions.appendChild(select);
+}
+
+// Local spectator picks never enter match state or affect play.
+let prediction = null;
+function scorePrediction(s, c) {
+  const g = s.strategy;
+  if (prediction?.match !== s.matchId || prediction?.seat !== c) {
+    prediction = { match: s.matchId, seat: c, round: g.round, hits: 0, tries: 0 };
+  }
+  const p = prediction;
+  if (p.round !== g.round) {
+    if (p.choice && g.round === p.round + 1) {
+      p.tries++;
+      if (g.hitColors.includes(p.choice)) p.hits++;
+    }
+    p.choice = null;
+    p.round = g.round;
+  }
+  return p;
+}
+
+function renderPrediction(s, c) {
+  const p = scorePrediction(s, c);
+  const prefix = p.choice ? 'Watching ' + COLOR_META[p.choice].name : 'Who gets hit next?';
+  dom.strategyPrompt.textContent = prefix + ' · ' + p.hits + '/' + p.tries;
+  for (const color of contenders(s)) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'strategy-number strategy-text';
+    btn.textContent = COLOR_META[color].name;
+    btn.disabled = !!p.choice && p.choice !== color;
+    btn.setAttribute('aria-pressed', String(p.choice === color));
+    btn.addEventListener('click', () => {
+      if (app.state !== s || p.choice) return;
+      p.choice = color;
+      dom.strategyActions.textContent = '';
+      renderPrediction(s, c);
+    });
+    dom.strategyActions.appendChild(btn);
+  }
+}
+
+function renderStrategyControls(playing) {
+  const s = app.state;
+  const id = s.rules.matchFormat;
+  const mode = MODES[id];
+  const g = s.strategy;
+  const visible = Boolean(playing && g);
+  dom.strategyControls.hidden = !visible;
+  dom.btnRoll.hidden = visible;
+  dom.appMain.classList.toggle('strategy-match', visible);
+  if (dom.rulesDialog.open) renderPlayGuide();
+  dom.strategyGuide.hidden = !mode;
+  dom.diceGuide.hidden = !!mode;
+  if (mode) {
+    dom.strategyTitle.textContent = mode.name;
+    dom.strategyInstructions.textContent = mode.rules +
+      (mode.arena ? ' Lock in together. Round one is protected. Land on a stationary piece to hit it.' +
+        (id === 'assassin' ? ' Hunters can also hit moving targets. Mutual elimination can tie.' : ' If movers meet, the higher number wins. Equal movers are safe.') +
+        ' After four quiet rounds the ring shrinks. Skip shaded squares. Pieces on closed squares slide forward safely. On the smallest ring, four quiet rounds end play. Most lives wins, then most captures, then the earliest round reaching that total. Exact ties share first.'
+        : id === 'mind' ? '' : ' Everyone completes the final round. After 60 rounds total progress decides. Exact ties share first.') +
+      (id === 'mind' ? '' : ' Choose a number, then tap a highlighted piece. You can change the number before moving. Timeouts auto-move.');
+  }
+  if (!visible) {
+    dom.strategyPrompt.textContent = '';
+    dom.strategyActions.textContent = '';
+    selectionKey = '';
+    selectedNumber = 0;
+    return null;
+  }
+  dom.turnStatus.hidden = true;
+  const c = seatFor(s, app.me.id);
+  const key = turnKey(s) + '/' + c;
+  if (selectionKey !== key) {
+    selectedNumber = 0;
+    selectionKey = key;
+  }
+  const mine = isLocalUsersTurn();
+  const mind = id === 'mind' || g.dealing;
+  const hunt = g.dealing && contenders(s).length === 3;
+  const rivals = hunt ? contenders(s).filter(x => x !== c) : [];
+  const locked = g.locked.includes(c);
+  const target = s.strategyPrivate?.targets[c] || s.myTarget;
+  const hand = g.hands[c] || NUMBERS;
+  const allowed = mine && !mind ? hand.filter(n => strategyMoves(s, c, n).length) : [];
+  const discard = mine && !mind && !allowed.length;
+  if (!allowed.includes(selectedNumber)) selectedNumber = 0;
+  let prompt = COLOR_META[s.currentColor].name + ' to move';
+  if (mine) prompt = discard ? 'No move. Discard a card' : selectedNumber ? 'Move ' + selectedNumber + ' · Pick a piece' : 'Choose ' + (mode.cards ? 'a card' : 'a number');
+  if (g.simultaneous) {
+    const pick = s.strategyPrivate?.picks[c]?.n ?? s.strategyPrivate?.picks[c] ?? s.myPick;
+    if (locked) prompt = 'Locked ' + (hunt ? COLOR_META[rivals[pick - 1]]?.name || '' : pick || '');
+    else if (!mine) prompt = 'Choosing';
+    else if (mind) prompt = hunt ? 'Choose your target' : g.dealing ? 'Secret code' : g.blocked[c] ? 'Pick except ' + g.blocked[c] : g.reveal[c] ? 'Repeat ' + g.reveal[c] + ' earns 1' : 'Pick in secret';
+    if (locked || !mine || mind) prompt += ' · ' + g.locked.length + '/' + contenders(s).length;
+    if (g.arena && !g.dealing && !selectedNumber) prompt += g.round === 0 ? ' · Safe' : g.ring < 52 ? ' · Ring ' + g.ring : '';
+  } else if (g.played.some(x => getFinishedTokenCount(s,x) === g.pieces) || g.round === 59) prompt = 'Final round · ' + prompt;
+  if (g.out.includes(c)) prompt = 'Out · ' + prompt;
+  if (target && !g.out.includes(c)) prompt = 'Hunt ' + COLOR_META[target].name + ' · ' + prompt;
+  if (mine && id === 'chess' && !discard && !selectedNumber) {
+    prompt = prompt.replace('Choose a card', 'Card · ' + g.stars[c].length + '/4 stars');
+  }
+  if (mine && g.tired.includes(c) && !selectedNumber) prompt = 'Recovering · Move 1–' + moveLimit(g, c);
+  if (mine && id === 'betrayal' && selectedNumber >= 5) prompt = 'Pick a piece · Next move 1–' + (g.allies[c] ? 4 : 2);
+  if (g.penalties.includes(c) && mine && !selectedNumber) prompt = 'Pact broken · Move 1–2';
+  if (g.offers[c]) prompt = 'Offered ' + COLOR_META[g.offers[c]].name + ' · ' + prompt;
+  if (Object.values(g.offers).includes(c)) prompt = 'Pact offered · ' + prompt;
+  dom.strategyPrompt.textContent = pendingStrategy ? 'Waiting for host…' : prompt;
+  dom.strategyActions.textContent = '';
+  if (id === 'life' && g.out.includes(c)) {
+    renderPrediction(s, c);
+    return [];
+  }
+  if (mine && !pendingStrategy) {
+    for (const n of hunt ? [1,2] : NUMBERS) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'strategy-number';
+      if (hunt) btn.classList.add('strategy-text');
+      btn.textContent = hunt ? COLOR_META[rivals[n - 1]].name : String(n);
+      btn.disabled = mind ? g.blocked[c] === n : !(discard ? hand.includes(n) : allowed.includes(n));
+      btn.setAttribute('aria-label', hunt ? 'Hunt ' + btn.textContent : (mind ? 'Lock in ' : discard ? 'Discard ' : 'Move ') + n);
+      if (!mind) btn.setAttribute('aria-pressed', String(selectedNumber === n));
+      btn.addEventListener('click', () => chooseStrategyNumber(n));
+      dom.strategyActions.appendChild(btn);
+    }
+  }
+  if (c && id === 'betrayal' && !pendingStrategy) pactMenu(s, c);
+  return selectedNumber && mine && !pendingStrategy ? strategyMoves(s, c, selectedNumber) : [];
+}
+
 function scheduleAutomation() {
   // A roll or move in progress schedules the next step itself when it lands.
   if (app.rollingAnim || board.isAnimating()) return;
   clearTimers();
   if (!isAuthority() || app.state.phase !== 'playing') return;
 
+  if (app.state.strategy) {
+    scheduleStrategy();
+    return;
+  }
   const seat = app.state.seats[app.state.currentColor];
   if (seat.away) {
     const color = app.state.currentColor;
@@ -3224,7 +3662,7 @@ const FORMAT_NOTES = {
 
 function updateRulesSummaryPill() {
   const r = app.state.rules || DEFAULT_RULES;
-  dom.rulesSummaryPill.textContent = r.turnTimerSec ? `${r.turnTimerSec}s turns` : 'Relaxed turns';
+  dom.rulesSummaryPill.textContent = r.matchFormat === 'knockout' ? (turnLimitMs() / 1000) + 's rounds' : r.turnTimerSec ? `${r.turnTimerSec}s turns` : 'Relaxed turns';
 }
 
 function getUnseatedParticipants() {
@@ -3304,19 +3742,24 @@ function renderLobbyPanel() {
   dom.formatPresetRow?.classList?.toggle('is-locked', !isHost);
   dom.lobbyPanel?.classList?.toggle('is-guest-view', !isHost);
   for (const btn of dom.playerCountRow.querySelectorAll('button[data-players]')) {
-    const isSel = Number(btn.dataset.players) === activeCountNow;
+    const isSel = Number(btn.dataset.players) === (app.state.rules.teamMode ? 4 : activeCountNow);
     btn.classList.toggle('is-active', isSel);
     btn.setAttribute('aria-pressed', String(isSel));
   }
   const currentFmt = app.state.rules.matchFormat || DEFAULT_RULES.matchFormat;
   for (const btn of dom.formatPresetRow?.querySelectorAll?.('button[data-format]') || []) {
-    const isSel = btn.dataset.format === currentFmt;
+    const isSel = !app.state.rules.teamMode && btn.dataset.format === currentFmt;
     btn.classList.toggle('is-active', isSel);
     btn.setAttribute('aria-pressed', String(isSel));
     btn.disabled = !isHost;
   }
-  dom.formatNote.textContent = FORMAT_NOTES[currentFmt];
-  dom.formatNote.hidden = currentFmt !== 'classic'; // Only the long game needs a warning
+  const mode = MODES[currentFmt];
+  dom.strategyMode.value = app.state.rules.teamMode ? 'teams' : mode ? currentFmt : '';
+  dom.strategyMode.disabled = !isHost;
+  dom.diceNote.hidden = !!mode || app.state.rules.teamMode;
+  dom.formatNote.textContent = app.state.rules.teamMode ? 'Red and Yellow vs Green and Blue. Four seats are needed. ' + (app.state.rules.firstWinnerEnds ? 'The first player home wins for their team.' : 'Both partners must finish to win.') : mode ? mode.note : FORMAT_NOTES[currentFmt];
+  dom.formatNote.hidden = !app.state.rules.teamMode && !mode && currentFmt !== 'classic';
+  dom.rulesFieldset.classList.toggle('is-strategy', !!mode);
   dom.rulesFieldset.disabled = !isHost;
   dom.optCaptureToHome.checked = Boolean(app.state.rules.captureToHome);
   dom.optTripleSix.checked = app.state.rules.tripleSixForfeit;
@@ -3589,7 +4032,7 @@ function renderLobbyPanel() {
 
   const activeCount = activeSeatColors(app.state).length;
   const botCount = COLORS.filter((c) => app.state.seats[c].type === 'bot').length;
-  const minNeeded = app.state.rules?.teamMode ? 4 : 2;
+  const minNeeded = mode?.min || (app.state.rules?.teamMode ? 4 : 2);
   if (dom.btnJoinMatch) {
     const showJoin = !isHost && app.mode === 'f4t' && !mySeatColor && !seatsLocked && hasOpenCorner;
     dom.btnJoinMatch.hidden = !showJoin;
@@ -3617,6 +4060,10 @@ function renderLobbyPanel() {
       dom.btnStart.textContent = `Start match (${activeCount} players)`;
     }
   }
+  if (mode && activeCount < minNeeded) {
+    dom.btnStart.textContent = botsOn ? 'Fill with bots and start' : 'Needs ' + minNeeded + ' players';
+    if (dom.btnQuickBot) dom.btnQuickBot.textContent = 'Fill with bots and start';
+  } else if (dom.btnQuickBot) dom.btnQuickBot.textContent = 'Play with bot';
   showLobbyError('');
 }
 
@@ -3624,6 +4071,7 @@ function formatWinnerHeading(state) {
   const winnerColor = state?.rankings?.[0];
   if (!winnerColor || !COLOR_META[winnerColor]) return 'Match complete';
   const nameOf = (c) => sanitizeSeatLabel(state?.seats?.[c]?.label) || COLOR_META[c].name;
+  if (state.strategy?.winners?.length > 1) return state.strategy.winners.map(nameOf).join(' & ') + ' tie';
   const winnerName = nameOf(winnerColor);
   const partnerColor = state.rules?.teamMode ? TEAM_PARTNER[winnerColor] : null;
   if (partnerColor && COLOR_META[partnerColor]) {
@@ -3761,7 +4209,7 @@ function renderTurnCard(isPodsMode) {
 function transferSeatToViewer(color, targetId, { actorId = app.me.id } = {}) {
   if (!isAuthority() || app.mode !== 'f4t' || app.state.phase !== 'playing') return false;
   if (!COLORS.includes(color) || !targetId || typeof targetId !== 'string') return false;
-  if (app.state.rankings.includes(color)) return false;
+  if (app.state.rankings.includes(color) || app.state.strategy?.out.includes(color)) return false;
   const seat = app.state.seats[color];
   if (!seat || seat.type === 'empty') return false;
   const isHostActor = actorId === app.me.id;
@@ -3786,7 +4234,7 @@ function transferSeatToViewer(color, targetId, { actorId = app.me.id } = {}) {
   delete seat.away;
   delete app.awayUntil[color];
   app.consecutiveTimeouts[color] = 0;
-  if (app.state.currentColor === color) {
+  if (!app.state.strategy && app.state.currentColor === color) {
     const clock = app.turnClock;
     if (wasBot || !clock || clock.key !== turnKey(app.state)) {
       app.turnClock = null;
@@ -3812,7 +4260,7 @@ function getTransferableSeatColors() {
   if (app.mode !== 'f4t' || app.state.phase !== 'playing') return [];
   const isHost = isAuthority();
   return activeSeatColors(app.state).filter((c) => {
-    if (app.state.rankings.includes(c)) return false;
+    if (app.state.rankings.includes(c) || app.state.strategy?.out.includes(c)) return false;
     const seat = app.state.seats[c];
     if (!seat || seat.type === 'empty') return false;
     if (seat.type === 'human' && seat.ownerId === app.me.id) return true;
@@ -4117,11 +4565,13 @@ function renderCornerPods() {
     const meta = COLOR_META[color];
     const { isLeft, isTop } = getRotatedCorner(color);
     const slotKey = `${isTop ? 't' : 'b'}${isLeft ? 'l' : 'r'}`;
-    const isCurrent = app.state.currentColor === color;
-    const isMine = isCurrent && isLocalUsersTurn();
+    const isCurrent = app.state.strategy?.simultaneous
+      ? !app.state.strategy.out.includes(color) && !app.state.strategy.locked.includes(color)
+      : app.state.currentColor === color;
+    const isMine = isCurrent && isLocalUsersTurn() && seat.ownerId === app.me.id;
     const isMe = app.mode === 'f4t' && seat.type === 'human' && seat.ownerId === app.me.id;
     const isOffline = Boolean(seat.away);
-    const rankIdx = app.state.rankings.indexOf(color);
+    const rankIdx = app.state.strategy?.winners?.includes(color) ? 0 : app.state.rankings.indexOf(color);
     const homeCount = getFinishedTokenCount(app.state, color);
     const showRemoveBtn =
       app.mode === 'f4t' &&
@@ -4141,7 +4591,7 @@ function renderCornerPods() {
     const isChamp = isSeatChampion(color);
     const champStreak = isChamp ? app.champion.streak || 1 : 0;
     const seatLabel = sanitizeSeatLabel(seat.label);
-    const identityKey = `${seat.type}:${seat.ownerId || ''}:${seatLabel}:${app.mode}:${app.theme}:${isLeft ? 'L' : 'R'}`;
+    const identityKey = `${app.performanceMode}:${seat.type}:${seat.ownerId || ''}:${seatLabel}:${app.mode}:${app.theme}:${isLeft ? 'L' : 'R'}`;
 
     let ref = cornerPodRefs.get(color);
     if (!ref || ref.pod.dataset.identity !== identityKey) {
@@ -4161,7 +4611,7 @@ function renderCornerPods() {
       const avatarWrap = document.createElement('div');
       avatarWrap.className = 'pod-avatar-wrap';
       avatarWrap.title = seatLabel || getSeatName(color);
-      if (seat.type === 'human' && app.mode === 'f4t' && seat.ownerId) {
+      if (!app.performanceMode && seat.type === 'human' && app.mode === 'f4t' && seat.ownerId) {
         const avSlot = document.createElement('span');
         avSlot.className = 'player-avatar-slot pod-avatar-slot';
         avSlot.appendChild(getProfileElement('avatar', seat.ownerId, 'pod'));
@@ -4241,7 +4691,7 @@ function renderCornerPods() {
     }
 
     const charge = app.state.charge?.[color] || 0;
-    ref.meter.hidden = !app.state.rules.chargeEnabled || rankIdx !== -1;
+    ref.meter.hidden = !!app.state.strategy || !app.state.rules.chargeEnabled || rankIdx !== -1;
     ref.meter.classList.toggle('is-full', charge >= MAX_CHARGE);
     ref.meter.setAttribute('aria-label', charge >= MAX_CHARGE ? 'Focus Roll ready' : `Focus Roll ${charge} of ${MAX_CHARGE}`);
     [...ref.meter.children].forEach((pip, i) => pip.classList.toggle('is-on', i < charge));
@@ -4259,14 +4709,15 @@ function renderCornerPods() {
       ref.timerSec.textContent = '';
     }
 
-    const progKey = `${homeCount}:${totalTokens}:${rankIdx}`;
+    const teamLabel = app.state.rules.teamMode ? (color === 'ruby' || color === 'saffron' ? 'Team A' : 'Team B') : '';
+    const progKey = `${homeCount}:${totalTokens}:${rankIdx}:${teamLabel}`;
     if (ref.progress.dataset.key !== progKey) {
       ref.progress.dataset.key = progKey;
-      ref.progress.textContent = '';
+      ref.progress.textContent = teamLabel;
     }
 
     const rankKey = showRankInDie ? `${rankIdx + 1}:${rankLabel}` : '';
-    if (isCurrent) {
+    if (isCurrent && !app.state.strategy) {
       if (ref.rankBadge) {
         ref.rankBadge.remove();
         ref.rankBadge = null;
@@ -4319,6 +4770,14 @@ function renderCornerPods() {
       }
     }
 
+    if (app.state.strategy) {
+      if (!ref.summary) {
+        ref.summary = document.createElement('span');
+        ref.summary.className = 'strategy-score';
+        ref.dieSlot.appendChild(ref.summary);
+      }
+      renderStrategyScore(ref.summary, color);
+    }
     slots[slotKey] = ref.pod;
   }
 
@@ -4361,7 +4820,7 @@ function renderPlayersList() {
     const meta = COLOR_META[color];
     const totalTokens = getFormatTokenCount(app.state);
     const homeCount = getFinishedTokenCount(app.state, color);
-    const rankIdx = app.state.rankings.indexOf(color);
+    const rankIdx = app.state.strategy?.winners?.includes(color) ? 0 : app.state.rankings.indexOf(color);
     const isCurrent = app.state.phase === 'playing' && app.state.currentColor === color;
     const isOffline = app.state.phase === 'playing' && Boolean(seat.away);
     const isMe = app.mode === 'f4t' && seat.type === 'human' && seat.ownerId === app.me.id;
@@ -4730,7 +5189,7 @@ function renderVictoryDialog() {
 
   if (dom.victorySpotlight) {
     dom.victorySpotlight.innerHTML = '';
-    const winColor = app.state.rankings?.[0];
+    const winColor = app.state.strategy?.winners?.length > 1 ? null : app.state.rankings?.[0];
     const winSeat = winColor ? app.state.seats?.[winColor] : null;
     if (winSeat?.type === 'human' && app.mode === 'f4t' && winSeat.ownerId) {
       const wrap = document.createElement('span');
@@ -4760,10 +5219,21 @@ function renderVictoryDialog() {
   const isRush = app.state.rules?.matchFormat === 'rush';
   dom.victoryTitle.textContent = formatWinnerHeading(app.state);
   dom.victorySub.textContent = [ENDING_TEXT[app.state.lastEvent?.ending], isRush && 'Ranked by points.'].filter(Boolean).join('. ');
+  if (app.state.rules.matchFormat === 'chess') {
+    dom.victorySub.textContent = 'Ties go to the most stars, then the earliest first piece home.';
+  }
+  if (app.state.rules.matchFormat === 'betrayal') {
+    dom.victorySub.textContent = 'Pacts kept break a tie on distance.';
+  }
+  if (app.state.rules.matchFormat === 'life' && prediction?.match === app.state.matchId) {
+    const p = scorePrediction(app.state, prediction.seat);
+    dom.victorySub.textContent = 'Your predictions · ' + p.hits + ' of ' + p.tries + ' correct';
+  }
   dom.victorySub.hidden = !dom.victorySub.textContent;
 
   dom.standingsList.innerHTML = '';
-  app.state.rankings.forEach((color, idx) => {
+  app.state.rankings.forEach((color, position) => {
+    const idx = app.state.strategy?.winners?.includes(color) ? 0 : position;
     const meta = COLOR_META[color];
     const seat = app.state.seats[color];
     const isMe = app.mode === 'f4t' && Boolean(app.me?.id) && seat?.type === 'human' && seat.ownerId === app.me.id;
@@ -4809,6 +5279,13 @@ function renderVictoryDialog() {
       ? `${scoreVal} pts · ${capNum} capture${capNum === 1 ? '' : 's'}`
       : `${capNum} capture${capNum === 1 ? '' : 's'}`;
 
+    if (app.state.rules.matchFormat === 'betrayal') {
+      caps.textContent = app.state.strategy.kept[color] + ' pacts kept';
+    }
+    if (app.state.rules.matchFormat === 'chess') {
+      const g = app.state.strategy;
+      caps.textContent = g.stars[color].length + ' stars · First home ' + (g.firstHome[color] || '–');
+    }
     li.appendChild(caps);
     dom.standingsList.appendChild(li);
   });
@@ -5103,7 +5580,7 @@ function renderAll() {
 
   if (isActive && !isConnecting) {
     const labels = { classic: 'Full game', sprint: 'Sprint', rush: '5 minutes' };
-    const parts = [labels[app.state.rules.matchFormat], app.state.rules.teamMode ? 'Teams' : ''].filter(Boolean);
+    const parts = [MODES[app.state.rules.matchFormat]?.name || labels[app.state.rules.matchFormat], app.state.rules.teamMode ? 'Teams' : ''].filter(Boolean);
     dom.matchModeBadge.textContent = parts.join(', ');
     dom.matchModeBadge.hidden = parts.length === 0;
   } else {
@@ -5137,7 +5614,7 @@ function renderAll() {
     renderCornerPods();
   }
 
-  const legalMoves =
+  let legalMoves =
     app.state.phase === 'playing' && app.state.turnPhase === 'move' && isLocalUsersTurn()
       ? getLegalMoves(app.state, app.state.currentColor, app.state.dice)
       : [];
@@ -5147,11 +5624,20 @@ function renderAll() {
     const sprintPieces = getSprintPieceCount(activeSeatColors(app.state).length);
     boardState = { ...app.state, sprintPieces, tokens: createFreshTokens('sprint', sprintPieces) };
   }
+  if (isLobby && MODES[app.state.rules.matchFormat]) boardState = strategyBoard(app.state);
+  const strategyMovesNow = renderStrategyControls(isPodsMode);
+  if (strategyMovesNow) {
+    legalMoves = strategyMovesNow;
+    boardState = { ...app.state, dice: selectedNumber };
+    const g = app.state.strategy;
+    if (g.simultaneous) boardState.currentColor = seatFor(app.state, app.me.id) || app.state.currentColor;
+    if (g.arena && g.ring < 52) boardState.openCells = ringCells(g.ring);
+  }
   board.render(boardState, legalMoves, isLocalUsersTurn(), {
-    showFirstMoveCoach: !app.hasMovedOnce && !app.rollingAnim,
+    showFirstMoveCoach: !app.state.strategy && !app.hasMovedOnce && !app.rollingAnim,
   });
   renderMovePicker(legalMoves);
-  restoreKeyboardFocus(legalMoves.length > 0);
+  if (!app.state.strategy) restoreKeyboardFocus(legalMoves.length > 0);
 
   if (app.state.phase !== 'playing' || app.state.rules?.matchFormat !== 'rush') {
     stopRushTimer();
@@ -5296,9 +5782,119 @@ if (typeof document !== 'undefined' && typeof document.addEventListener === 'fun
   });
 }
 
-dom.btnRules.addEventListener('click', () => {
+// The lobby and in-game Rules button share one guide. Examples use public,
+// illustrative positions only, never a player's hidden choice or contract.
+const PLAY_GUIDES = {
+  mind: {
+    goal: 'Get your runner home first.',
+    steps: ['Everyone secretly picks a number from 1 to 6.', 'Matching picks cancel. Those players cannot pick that number next round.', 'A new, unique pick moves that many spaces. Repeating your own last pick moves only 1 space.'],
+    demo: ['You pick 5', '→', 'Rival picks 6'],
+    example: 'If both picks are new and unique, your 5 takes 2 steps from their 6. You move 7 spaces and they move 4.',
+  },
+  life: {
+    goal: 'Be the last player with a piece on the board.',
+    steps: ['Choose a number and a piece. Everyone moves at the same time.', 'The first round is safe. After that, landing on a stationary rival captures it.', 'Captured pieces are out for the rest of the match. Stars offer no protection.'],
+    demo: ['4 pieces', '→', '3 pieces'],
+    example: 'A rival lands on your stationary piece. That piece is removed, leaving you with 3.',
+  },
+  assassin: {
+    goal: 'Eliminate your targets and be the last player standing.',
+    steps: ['With 3 players, secretly choose one opponent. With 4, everyone picks a secret code to assign targets.', 'Choose a number and a piece. Everyone moves together. The first round is safe.', 'Land on your target after the moves resolve to eliminate them. You then get a new target.'],
+    demo: ['You', '→', 'Your target'],
+    example: 'You are hunting Green. Land on Green after the moves resolve and Green is out. Other opponents are safe from you.',
+  },
+  betrayal: {
+    goal: 'Get both of your pieces home first. You must land exactly on home.',
+    steps: ['Choose a number and move one piece. A move of 5 or 6 slows your next turn to 1 or 2.', 'Offer a pact on your turn. If another player accepts, you cannot capture each other for two rounds, and your slow move can be up to 4.', 'Keep the pact to earn a shield. Break it and your next move is limited to 1 or 2.'],
+    demo: ['Offer pact', '→', 'Accept', '→', 'Shield'],
+    example: 'You move 6. On your next turn you may move at most 2, or at most 4 if you are allied.',
+  },
+  chess: {
+    goal: 'Get both pieces home first. You must land exactly on home.',
+    steps: ['Choose a card from 1 to 6, then tap a piece to move.', 'Each card can be used once. After you use all six, they return.', 'Everyone completes the final round. If players tie, the most distinct stars visited breaks the tie.'],
+    demo: ['1', '2', '3', '4', '5', '6'], spent: [3],
+    example: 'You played 4. It is unavailable until you have used your other five cards.',
+  },
+  knockout: {
+    goal: 'Keep at least one of your three pieces alive.',
+    steps: ['Pick a card and a piece before the timer ends. Everyone moves together.', 'The first round is safe. After that, captured pieces are permanently removed.', 'Use each card once to refill your hand. The last player with a piece wins.'],
+    demo: ['Move 5', 'vs', 'Move 3'], spent: [2],
+    example: 'Two moving pieces meet on one square. The 5 beats the 3. Equal moves are safe.',
+  },
+  classic: {
+    name: 'Full game', goal: 'Bring all four pieces home.',
+    steps: ['Roll a 6 to bring a piece out of the yard.', 'Roll and tap a highlighted piece to move it clockwise.', 'Land exactly on home. Bring all four pieces home to finish.'],
+    demo: ['Roll 6', '→', 'Enter board'],
+    example: 'You roll a 6, bring a piece out, and get another roll. Stars and starting squares are safe.',
+  },
+  open: {
+    name: 'Fast start', goal: 'Bring all four pieces home.',
+    steps: ['One of your pieces starts on the board.', 'Roll and tap a highlighted piece. Roll a 6 to bring another piece out.', 'Land exactly on home to finish a piece.'],
+    demo: ['Roll 3', '→', 'Move 3'],
+    example: 'Your first roll is 3. Move your starting piece three spaces.',
+  },
+  sprint: {
+    name: 'Sprint', goal: 'Bring all your pieces home in a shorter race.',
+    steps: ['There are 3 pieces each with 2 players, or 2 pieces each with 3 or 4 players.', 'Roll a 6 to bring a piece out, then tap a highlighted piece to move.', 'Land exactly on home to finish each piece.'],
+    demo: ['2 spaces left', '→', 'Roll 2'],
+    example: 'Your piece is 2 spaces from home. A roll of 2 finishes it. A 3 is too far.',
+  },
+  rush: {
+    name: '5 minutes', goal: 'Score the most points before the clock runs out.',
+    steps: ['One piece starts on the board. Roll and tap a piece to move.', 'Earn points for moving, capturing rivals and getting pieces home.', 'When time runs out, the highest score wins.'],
+    demo: ['4 steps', '+', 'capture', '→', '19 points'],
+    example: 'At normal scoring, a move of 4 earns 4 points. Capturing a rival adds 15.',
+  },
+};
+
+let guideKey = '';
+function renderPlayGuide() {
+  const { matchFormat: id, teamMode, captureToHome, firstWinnerEnds } = app.state.rules;
+  const guide = PLAY_GUIDES[id];
+  const mode = MODES[id];
+  const seconds = turnLimitMs() / 1000;
+  const key = [id, seconds, teamMode, captureToHome, firstWinnerEnds].join('/');
+  if (!guide || key === guideKey) return;
+  guideKey = key;
+  dom.guideMore.open = false;
+  dom.rulesDialog.scrollTop = 0;
+  dom.guideName.textContent = teamMode ? 'Team match' : mode?.name || guide.name;
+  const players = (mode?.min === 4 || teamMode) ? '4' : (mode?.min || 2) + '–4';
+  const together = mode?.arena || id === 'mind';
+  dom.guideMeta.textContent = players + ' players · ' + seconds + 's per ' + (together ? 'round' : 'turn');
+  dom.guideGoal.textContent = teamMode
+    ? (firstWinnerEnds ? 'Get one player from your team home first.' : 'Get both teammates home before the other team.')
+    : guide.goal;
+  const steps = teamMode
+    ? ['Red and Yellow are teammates. Green and Blue are teammates.', 'Roll and tap a highlighted piece. Roll a 6 to bring a piece out.', firstWinnerEnds ? 'The first player home wins for their team.' : 'Both teammates must finish their pieces to win.']
+    : [...guide.steps];
+  if (!mode && captureToHome) steps.push('Capture an opponent before entering your home lane.');
+  dom.guideAction.textContent = '';
+  for (const text of steps) {
+    const item = document.createElement('li');
+    item.textContent = text;
+    dom.guideAction.appendChild(item);
+  }
+  dom.guideDemo.textContent = '';
+  const demo = teamMode ? ['Red + Yellow', 'vs', 'Green + Blue'] : guide.demo;
+  demo.forEach((text, i) => {
+    const part = document.createElement('span');
+    part.textContent = text;
+    if (['→','vs','+'].includes(text)) part.className = 'guide-operator';
+    else if (!teamMode && guide.spent?.includes(i)) part.className = 'guide-spent';
+    dom.guideDemo.appendChild(part);
+  });
+  dom.guideExample.textContent = teamMode ? (firstWinnerEnds ? 'If Red finishes first, Red and Yellow win together.' : 'Red and Yellow win when all pieces from both colours are home.') : guide.example;
+}
+
+function openPlayGuide() {
+  renderPlayGuide();
+  dom.guideMore.open = false;
   dom.rulesDialog.showModal();
-});
+  dom.rulesDialog.scrollTop = 0;
+}
+dom.btnHow.addEventListener('click', openPlayGuide);
+dom.btnRules.addEventListener('click', openPlayGuide);
 
 dom.btnRulesClose.addEventListener('click', () => {
   dom.rulesDialog.close();
@@ -5352,6 +5948,24 @@ dom.setRotation.addEventListener('change', () => {
   renderAll();
 });
 
+function setPerformanceMode(enabled) {
+  app.performanceMode = enabled;
+  document.documentElement.dataset.performance = app.performanceMode ? 'on' : 'off';
+  writeStorage(STORAGE_PERFORMANCE, String(app.performanceMode));
+  app.turnTimerLastTier = '';
+  updateToolbarButtons();
+  renderAll();
+  updateTurnTimerBar();
+}
+
+dom.btnPerformance.addEventListener('click', () => setPerformanceMode(!app.performanceMode));
+dom.setPerformance.addEventListener('change', () => setPerformanceMode(dom.setPerformance.checked));
+dom.setPerformanceShortcut.addEventListener('change', () => {
+  app.showPerformanceShortcut = dom.setPerformanceShortcut.checked;
+  writeStorage(STORAGE_PERFORMANCE_SHORTCUT, String(app.showPerformanceShortcut));
+  updateToolbarButtons();
+});
+
 dom.setCallouts?.addEventListener('change', () => {
   app.calloutsEnabled = Boolean(dom.setCallouts.checked);
   board.setCalloutsEnabled(app.calloutsEnabled);
@@ -5379,9 +5993,12 @@ dom.btnResetPrefs.addEventListener('click', () => {
     window.localStorage.removeItem(STORAGE_RULES);
     window.localStorage.removeItem(STORAGE_STATS);
     window.localStorage.removeItem(STORAGE_ROTATION);
+    window.localStorage.removeItem(STORAGE_PERFORMANCE);
   } catch {
     // Ignore storage restrictions.
   }
+  app.performanceMode = false;
+  document.documentElement.dataset.performance = 'off';
   app.stats = { games: 0, wins: 0, captures: 0 };
   app.rotationOffset = 0;
   if (isAuthority() && app.state.phase === 'lobby') {
@@ -5468,7 +6085,7 @@ function renderLobbyDialogPlayers() {
       .map((c) => {
         const s = app.state.seats[c];
         const rIdx = app.state.rankings.indexOf(c);
-        const hc = getFinishedTokenCount(app.state, c);
+        const hc = app.state.strategy?.arena ? app.state.tokens[c].filter(p => p >= 0).length : getFinishedTokenCount(app.state, c);
         return `${c}:${s.type}:${s.ownerId || ''}:${s.replacedOwnerId || ''}:${sanitizeSeatLabel(s.label)}:${s.away ? 1 : 0}:${rIdx}:${hc}`;
       })
       .join('|'),
@@ -5484,7 +6101,7 @@ function renderLobbyDialogPlayers() {
   for (const color of (skipPlayersRebuild ? [] : active)) {
     const seat = app.state.seats[color];
     const meta = COLOR_META[color];
-    const rankIdx = app.state.rankings.indexOf(color);
+    const rankIdx = app.state.strategy?.winners?.includes(color) ? 0 : app.state.rankings.indexOf(color);
     const homeCount = getFinishedTokenCount(app.state, color);
     const isOffline = Boolean(seat.away);
     const isMe = app.mode === 'f4t' && seat.type === 'human' && seat.ownerId === app.me.id;
@@ -5523,6 +6140,10 @@ function renderLobbyDialogPlayers() {
     const sub = document.createElement('div');
     sub.className = 'lobby-dialog-sub';
     const statusParts = [rankIdx !== -1 ? `#${rankIdx + 1} finished` : `${homeCount}/${totalTokens} home`];
+    if (app.state.strategy?.arena) {
+      const left = app.state.tokens[color].filter(p => p >= 0).length;
+      statusParts[0] = left ? left + ' left' : 'Eliminated';
+    }
     if (isOffline) statusParts.push('Away');
     sub.textContent = statusParts.join(' · ');
     info.appendChild(sub);
@@ -5804,7 +6425,14 @@ function startMatchFromLobby() {
 
   let active = activeSeatColors(app.state);
   const botsOn = isBotsEnabled();
-  if (botsOn && app.state.rules?.teamMode && active.length < 4) {
+  const mode = MODES[app.state.rules.matchFormat];
+  if (botsOn && mode && active.length < mode.min) {
+    for (const c of ['ruby', 'saffron', 'emerald', 'sapphire']) {
+      if (activeSeatColors(app.state).length >= mode.min) break;
+      const seat = app.state.seats[c];
+      if (seat.type === 'empty') Object.assign(seat, { type: 'bot', ownerId: null });
+    }
+  } else if (botsOn && app.state.rules?.teamMode && active.length < 4) {
     for (const color of COLORS) {
       if (app.state.seats[color].type === 'empty') {
         app.state.seats[color].type = 'bot';
@@ -5825,7 +6453,7 @@ function startMatchFromLobby() {
     }
   }
 
-  const started = startGame(app.state);
+  const started = createMatch();
   if (started.error) {
     showLobbyError(started.error);
     return;
@@ -5928,7 +6556,10 @@ dom.optEnableBots?.addEventListener('change', () => {
 dom.optTurnTimer.addEventListener('change', () => {
   if (!isAuthority()) return;
   const val = Number(dom.optTurnTimer.value);
-  app.state.rules.turnTimerSec = [0, 10, 12, 15, 20, 30].includes(val) ? val : DEFAULT_RULES.turnTimerSec;
+  if (app.state.rules.matchFormat === 'knockout') {
+    if (![8,10,12,15,20,30].includes(val)) return;
+    app.state.rules.knockoutTimerSec = val;
+  } else app.state.rules.turnTimerSec = [0, 10, 12, 15, 20, 30].includes(val) ? val : DEFAULT_RULES.turnTimerSec;
   app.state.seq += 1;
   saveRulesToStorage();
   updateRulesSummaryPill();
@@ -5942,13 +6573,31 @@ dom.formatPresetRow?.addEventListener('click', (event) => {
   if (!btn) return;
   const fmt = btn.dataset.format;
   if (!['classic', 'open', 'sprint', 'rush'].includes(fmt)) return;
+  selectFormat(fmt);
+});
+
+dom.strategyMode.addEventListener('change', () => {
+  if (!isAuthority() || app.state.phase !== 'lobby') return;
+  const fmt = dom.strategyMode.value;
+  if (fmt === 'teams') {
+    app.state.rules.teamMode = true;
+    app.state.rules.matchFormat = 'open';
+    app.state.tokens = createFreshTokens('open');
+    saveRulesToStorage();
+    applyPlayerCountPreset(4);
+  } else if (Object.hasOwn(MODES, fmt)) selectFormat(fmt);
+  else selectFormat('open');
+});
+
+function selectFormat(fmt) {
+  app.state.rules.teamMode = false;
   app.state.rules.matchFormat = fmt;
   app.state.tokens = createFreshTokens(fmt);
   app.state.seq += 1;
   saveRulesToStorage();
   broadcastState();
   renderAll();
-});
+}
 
 // Preload CC0 audio assets cleanly on first user interaction.
 window.addEventListener('pointerdown', () => { app.lastInputWasKey = false; });
@@ -5974,7 +6623,7 @@ dom.btnPlayAgain.addEventListener('click', () => {
   pruneDepartedSeats(app.state);
   resetMatchSeatFlags();
   app.removedIds.clear();
-  const started = startGame(app.state);
+  const started = createMatch();
   if (started.error) {
     performReturnToLobby();
     return;
@@ -6027,6 +6676,13 @@ window.addEventListener('keydown', (event) => {
   const tag = event.target ? event.target.tagName : '';
   if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
 
+  if (app.state.strategy && app.state.phase === 'playing') {
+    if (/^[1-6]$/.test(event.key) && isLocalUsersTurn()) {
+      event.preventDefault();
+      chooseStrategyNumber(Number(event.key));
+    }
+    return;
+  }
   if ((event.key === 'r' || event.key === 'R') && app.state.phase === 'playing') {
     if (isLocalUsersTurn() && app.state.turnPhase === 'roll') {
       event.preventDefault();
@@ -6061,8 +6717,17 @@ window.addEventListener('keydown', (event) => {
 });
 
 // Initialize preferences and Free4Talk bridge
+app.showPerformanceShortcut = readStorage(STORAGE_PERFORMANCE_SHORTCUT, 'true') !== 'false';
+app.performanceMode = readStorage(STORAGE_PERFORMANCE, 'false') === 'true';
+document.documentElement.dataset.performance = app.performanceMode ? 'on' : 'off';
+for (const [id, mode] of Object.entries(MODES)) {
+  const option = document.createElement('option');
+  option.value = id;
+  option.textContent = mode.name + ' · ' + (mode.min === 4 ? '4' : mode.min + '–4') + ' players';
+  dom.strategyMode.appendChild(option);
+}
 const savedTheme = readStorage(STORAGE_THEME, 'dark');
-app.theme = savedTheme === 'light' ? 'light' : 'dark';
+app.theme = THEMES.includes(savedTheme) ? savedTheme : 'dark';
 document.documentElement.setAttribute('data-theme', app.theme);
 const savedVol = Number(readStorage(STORAGE_VOLUME, '85'));
 if (Number.isFinite(savedVol)) {

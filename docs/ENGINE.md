@@ -66,9 +66,9 @@ rushDoublePoints: boolean
 - **Absent players**: `skipTurn(state)` passes the turn without rolling and increments `skipCount`. `removePlayer(state, color)` empties the seat and ends the match when one unfinished player remains; in 2v2 the other team wins at once.
 - **Dice Modes (`drawDieValue`)**:
   - `lively` (default, `drawLively`): draws from the player's own bag, so every player is dealt the same mix. The first two sets of six are even; after that every `BIG_SET_EVERY`-th set swaps a 1 or a 2 for an extra 5 or 6 (`nextSet`), which makes about 41% of rolls a 5 or 6. Counts stay within 4 of that mix. Only the order leans. `readMatch` reads the match from public facts plus `director.heat`, and the `LIVELY` weights apply in lanes:
-    - Thrill (catch the leader, revenge, escape danger, second 6), multiplied by `push = target - heat`. The target rises with match progress; heat rises with captures, homes and lead changes and fades every roll, so quiet play is pushed up and several shocks bring plain dice back.
+    - Thrill (escape danger, second 6), multiplied by `push = target - heat`. The target rises with match progress; heat rises with captures, homes and lead changes and fades every roll, so quiet play is pushed up and several shocks bring plain dice back.
     - Opening: a 6 is likelier for a player with one or two pieces out, fading over `OPENING_TURNS`. Players with one piece out or none keep a smaller lean all match (`backIn`).
-    - Captures: an ordinary capture gets no lean at all, however long nobody has been caught. Only catching the leader and revenge get a small one, through Thrill. Earlier versions leaned towards captures, long catches, threats and exposed pieces; that gave 75-90% more captures than plain dice and felt like being targeted. Now it is about 25-40% more, partly from Focus Roll.
+    - Captures: captures get no lean at all (`catchLeader: 0`, `revenge: 0`), however long nobody has been caught. Earlier versions leaned towards captures, long catches, threats and exposed pieces; removing capture bias and the `+1` Focus Charge for capturing brings 4-player Full games down into the ~26 average range with far fewer 40+ outliers.
     - Parked pieces: `noteRisks` counts how often an owner left an endangered piece although the roll could have saved it (`story.risks`). It only affects the capture message and `captureLevel`, never the dice.
     - Finish: whoever is ahead gets no `reachHome` bonus once the match is late, so endings stay open.
     - Progress (leave a full yard, reach home; for players behind also star, home lane, 5 or 6): not scaled.
@@ -81,7 +81,7 @@ rushDoublePoints: boolean
 - **Triple-6 & Greed Penalty**: If `tripleSixForfeit && sixCount >= 3`, forfeits turn; if `greedPenaltyEnabled`, furthest track token (`0..50`) slips back `min(pos, 6)` steps (`greedSlip`).
 - **Capture-to-Home (`isHomeUnlocked`, `getLegalMoves`)**: If `captureToHome`, `capturesCount[color] === 0` blocks entering `51` (`HOME_COL_START`) and wraps `target > 51` via `target -= 52`.
 - **Pair Shield (`blockadeEnabled`)**: 2+ matching non-teammate tokens on a non-safe track square block opponents from landing/capturing there.
-- **Focus Roll (`chargeEnabled`, on by default)**: everyone starts at `START_CHARGE` (2 of 3). `no_moves` or `nearMiss` (by 1 on match point or capture) grants `+1`; making a capture grants `+1`; getting captured grants `CAPTURED_CHARGE` (2). The two numbers always differ, the one not taken goes back into the player's bag (so the mix of numbers never changes, only the order), and the meter is kept when neither number can move. Events after a pick carry `fromChoice`. Keep the Focus Roll text in the Rules dialog true if this changes. Spend 3 via `applyChoiceRoll` -> `choose_die` -> `selectChoiceDie(state, 0|1)`.
+- **Focus Roll (`chargeEnabled`, on by default)**: everyone starts at `START_CHARGE` (2 of 3). `no_moves` or `nearMiss` (by 1 on match point or capture) grants `+1`; getting captured grants `CAPTURED_CHARGE` (2). Making a capture gives no charge so captures do not feed more Focus Rolls. The two numbers always differ, the one not taken goes back into the player's bag (so the mix of numbers never changes, only the order), and the meter is kept when neither number can move. Events after a pick carry `fromChoice`. Keep the Focus Roll text in the Rules dialog true if this changes. Spend 3 via `applyChoiceRoll` -> `choose_die` -> `selectChoiceDie(state, 0|1)`.
 - **Mystery Tiles**: 2 rotating non-safe track squares (`ttl` 14..22 rolls; `fast_break`/`wild_clash` seed 1 tile `2..7` steps ahead of a start). Effects: `turbo` (+3 steps + captures), `slip` (-2 steps), `jailbreak` (free yard exit), `bonus_roll`, `shield` (1 round immunity in `tempShields`), `swap` (trade places with furthest exposed opponent).
 - **Leader Bounty (`computeBountyTarget`)**: Active when leader leads by `>=28` progress or has `>=2` finished while another has `0`; targets leader's furthest unshielded exposed track token. Capturer earns `+30*mult` Rush pts + free jailbreak (or `+2` charge if no yard piece).
 - **5m Rush (`finishRushMatch`)**: `open` start (`[0,-1,-1,-1]`, starts with `1` pt). Scoring (`scoreMult = rushDoublePoints ? 2 : 1`): `+steps`, `+15` capture, `+30` bounty, `+25` token home, `+50` all finished. Ties break on team score (if 2v2) -> score -> progress -> captures.
@@ -125,3 +125,30 @@ rushDoublePoints: boolean
 | Skip, remove and finish | `2542-2723` |
 | Bot AI | `2724-3243` |
 | Histograms and awards | `3244-3348` |
+
+## No-dice games
+
+The host selects **No dice** in the lobby. `js/strategy.js` defines the lobby copy and full rules in `MODES`. All six modes start with pieces on the track, use a single deadline per round or move, and grant no bonus turns. `strategyMoves` supplies both legal previews and host validation. Positions in survival games wrap around the 52 outer squares. Position 51 stays on the outer track. A removed or unused piece has position -1.
+
+| Mode | Players | Pieces each | Winning play |
+|---|---|---|---|
+| Mind Games | 2–4 | 1 | Pick simultaneously. Matching numbers cancel. Reach or pass home first. |
+| One Life | 2–4 | 4 | Remove rival pieces permanently until only your color remains. |
+| Secret Assassin | 3–4 | 3 | Catch your assigned target once to eliminate that player and inherit their target. |
+| Betrayal Mode | 3–4 | 2 | Bring both pieces home. Allies are protected for two rounds. Keep a pact to earn a shield each. Breaking it forfeits your shield and limits your next move to 1–2. |
+| Chess Ludo | 2–4 | 2 | Spend each public card once per hand. Get both pieces home exactly. |
+| Ludo Knockout | 4 | 3 | Lock moves together using public cards. The host can set rounds from 8 to 30 seconds. The default is 12. |
+
+Mind Games blocks each collided number for that player on the next pick. A repeated unique pick moves just one step. Among new unique numbers, a number one below a rival takes two of their steps. For example, 5 against 6 moves seven steps against four. Transfers resolve simultaneously. Two consecutive rounds without progress award two steps to everyone who submitted a pick in the second round. A missed pick scores zero. After 60 rounds, the leaders share first.
+
+In One Life, Assassin and Knockout, all surviving players secretly lock a move. Everyone moves before hits resolve. The opening round is protected. A stationary piece can be caught on the landing square. If two moving pieces meet, the longer move wins and equal moves are safe. Assassin uses the target relationship instead. With three players each secretly chooses either opponent. Multiple hunters may choose the same target. With four players the sum of secret codes selects a target cycle. Catching a target transfers the contract to every surviving hunter of that target. A hunter can never inherit themselves. Mutual elimination can tie.
+
+After four rounds without a capture, the outer ring shrinks from 52 squares to 28, then 16, 8 and 4. Movement skips shaded squares. Pieces on newly closed squares slide forward without taking damage. Four quiet rounds at size 4 end play by remaining pieces, then captures, then who reached that capture total first. No hit happens at a distance. Eliminated One Life players can predict the next player hit for a separate score on their own device.
+
+In Chess Ludo and Betrayal, captures return pieces to the last 13-step checkpoint. Stars and starts are safe. Players can discard a card only if none fit. The opening seat rotates on rematches. Every seat finishes the round, including when the first player reaches home. To prevent double turns, the closing player cannot open the next round. The highest card played leads the next round in Chess Ludo. The shortest move leads in Betrayal. Equal moves favor the player who moved earlier in the round. A skip or discard cannot win the lead.
+
+In Betrayal a sprint of 5 or 6 limits the next move to 2, or 4 if allied. Completing a pact grants one shield, clears the slowdown and counts toward the tiebreak. Breaking a pact removes the shield and caps the next move at 2. Bots can propose and accept pacts.
+
+Tied Chess finishes go to the most distinct stars collected across both pieces, then the earliest first home round. Tied Betrayal races go to the most completed pacts. If still equal, players share first. After 60 rounds total progress decides. The authoritative list of joint winners lives in `strategy.winners`. A timeout uses a deterministic legal move.
+
+Run `node --test tests/strategy.test.mjs` for the rules, match simulations and message privacy checks. Run `node tests/strategy-balance.mjs` for the deterministic seat rotation and submission order audit. Run `node tests/strategy-policies.mjs` to measure simple strategies against bots.
