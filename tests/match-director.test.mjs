@@ -176,13 +176,24 @@ function shareOf(face, options) {
 
 /** Past the opening, so its lean no longer applies. */
 const settled = { rollCount: 100, story: { lastHitAt: { sapphire: 100 } } };
-const chase = { ...settled, tokens: { ruby: [10, 0, 0], saffron: [38, 30] } }; // a 2 catches the leader
+const escape = { ...settled, tokens: { ruby: [6, 0, 0], saffron: [30, 35] } }; // Yellow is 2 behind; a 2 reaches the safe star on 8
 
 test('Quiet matches lean toward action, and several shocks in a row bring plain dice back', () => {
-  const quiet = shareOf(2, { ...chase, director: { heat: 0 } });
-  const shaken = shareOf(2, { ...chase, director: { heat: 6 } });
+  const quiet = shareOf(2, { ...escape, director: { heat: 0 } });
+  const shaken = shareOf(2, { ...escape, director: { heat: 6 } });
   assert.ok(quiet > shaken + 0.02 && quiet < 0.35, `quiet ${quiet}`);
   assert.ok(Math.abs(shaken - 1 / 6) < 0.025, `shaken ${shaken}`);
+});
+
+test('Catching the leader or getting revenge is never favored by the dice', () => {
+  const chaseLeader = {
+    ...settled,
+    tokens: { ruby: [10, 0, 0], saffron: [38, 30] }, // a 2 catches the leader
+    telemetry: { lastCapturer: { ruby: 'saffron' } },
+    director: { heat: 0 },
+  };
+  const share = shareOf(2, chaseLeader);
+  assert.ok(Math.abs(share - 1 / 6) < 0.025, `leader/revenge capture ${share}`);
 });
 
 test('A stranded player gets help to leave the yard even during a calm spell, but never a certain 6', () => {

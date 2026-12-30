@@ -31,14 +31,15 @@ test('Focus Roll is on by default and every player starts level', () => {
   assert.equal(charge.emerald, 0);
 });
 
-test('Losing a piece fills two bars, and the meter never overflows', () => {
+test('Losing a piece fills two bars, capturing fills none, and the meter never overflows', () => {
   const s = match({ tokens: { ruby: [2, -1, 56, 56], saffron: [30, -1, 56, 56] } }); // Yellow 30 is square 4
   for (const [before, after] of [[0, 2], [2, 3]]) {
     s.charge.saffron = before;
+    s.charge.ruby = 1;
     const hit = applyMove(applyRoll(s, 2).state, 0);
     assert.equal(hit.event.type, 'capture');
     assert.equal(hit.state.charge.saffron, after);
-    assert.equal(hit.state.charge.ruby, MAX_CHARGE);
+    assert.equal(hit.state.charge.ruby, 1, 'capturing must not award Focus Charge');
   }
 });
 
@@ -206,10 +207,10 @@ test('A refresh while choosing brings back the same two numbers', async (t) => {
   assert.ok(getLegalMoves(choosing, 'ruby', choosing.pendingChoice.dice[0]).length > 0);
 });
 
-test('Making a capture earns a bar too', () => {
+test('Making a capture does not earn a bar', () => {
   const s = match({ tokens: { ruby: [2, -1, 56, 56], saffron: [30, -1, 56, 56] } });
   s.charge.ruby = 0;
-  assert.equal(applyMove(applyRoll(s, 2).state, 0).state.charge.ruby, 1);
+  assert.equal(applyMove(applyRoll(s, 2).state, 0).state.charge.ruby, 0);
 });
 
 test('A two-player Sprint has three pieces each, larger ones two', () => {

@@ -96,3 +96,11 @@ Covers `js/app.js`, `js/free4talk.js`, and `js/sound.js`.
 | Minimized display, move picker and renderAll | `4859-5166` |
 | Event bindings, settings, seat management and kickoff | `5167-6020` |
 | Keyboard shortcuts and boot | `6021-6086` |
+
+## No-dice turns
+
+`STRATEGY_ACTION` carries the match ID, host epoch, turn number and action. The host derives the acting color from the bridge sender. It validates decisions against the current state and deadline. Picking a number before tapping a piece is local. A submitted simultaneous pick or arena move is final for that authority. Locking a pick or changing a pact leaves the turn deadline unchanged.
+
+The host keeps `strategyPrivate` in its local match snapshot. Guests receive individually addressed public snapshots with only their own `myPick` or `myTarget`. Spectators receive neither. This protects normal player views. The authoritative device can inspect the underlying choices.
+
+A new authority cannot recover other players' private data from a public snapshot. On an authority change, the interrupted simultaneous round reopens on its existing deadline. Secret Assassin requests fresh private targets or codes from surviving players. One Life spectator predictions are local to the page and reset on a reload. Ordinary guest reconnects to the same host preserve locks and targets.

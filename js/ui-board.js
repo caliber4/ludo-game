@@ -20,7 +20,7 @@ import {
   getRollStakes,
   isHomeUnlocked,
   isTokenShielded,
-} from './ludo-engine.js?v=20261229c';
+} from './ludo-engine.js?v=20261230p';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -84,6 +84,7 @@ function fivePointStarPath(cx, cy, outerR, innerR) {
 
 function drawSafeStar(parent, cx, cy) {
   el('path', {
+    class: 'safe-star',
     d: fivePointStarPath(cx, cy, 0.37, 0.165),
     fill: '#FFFFFF',
     stroke: '#3E4650',
@@ -131,6 +132,7 @@ function drawShapePip(parent, shape, cx, cy, r, fill) {
 }
 
 function isReducedMotion() {
+  if (document.documentElement?.dataset?.performance === 'on') return true;
   return Boolean(
     window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches
   );
@@ -201,7 +203,9 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
   const tokensLayer = el('g', { id: 'board-tokens' }, svg);
   const fxFrontLayer = el('g', { id: 'board-fx-front' }, svg);
 
-  el('rect', { x: 0, y: 0, width: 15, height: 15, fill: '#FFFFFF' }, staticRotLayer);
+  const finishes = { ruby: 'red', emerald: 'green', saffron: 'yellow', sapphire: 'blue' };
+  const tableFill = color => `var(--table-${finishes[color]}, ${PIECE_PALETTE[color].fill})`;
+  el('rect', { x: 0, y: 0, width: 15, height: 15, fill: 'var(--track-paper, #FFFFFF)' }, staticRotLayer);
 
   MAIN_TRACK.forEach(([c, r], idx) => {
     const startColor = START_INDEX_TO_COLOR[idx];
@@ -211,8 +215,8 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
       y: r,
       width: 1,
       height: 1,
-      fill: startColor ? PIECE_PALETTE[startColor].fill : '#FFFFFF',
-      stroke: startColor ? PIECE_PALETTE[startColor].deep : '#6D7680',
+      fill: startColor ? tableFill(startColor) : 'var(--track-paper, #FFFFFF)',
+      stroke: startColor ? PIECE_PALETTE[startColor].deep : 'var(--track-ink, #6D7680)',
       'stroke-width': 0.036,
     }, staticRotLayer);
 
@@ -231,7 +235,7 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
         y: r,
         width: 1,
         height: 1,
-        fill: pal.fill,
+        fill: tableFill(color),
         stroke: pal.deep,
         'stroke-width': 0.025,
         'stroke-opacity': 0.5,
@@ -259,13 +263,13 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
     const pal = PIECE_PALETTE[color];
     const meta = COLOR_META[color];
 
-    el('rect', { x, y, width: 6, height: 6, fill: pal.fill }, staticRotLayer);
+    el('rect', { x, y, width: 6, height: 6, fill: tableFill(color) }, staticRotLayer);
     el('rect', {
       x: x + 0.95,
       y: y + 0.95,
       width: 4.1,
       height: 4.1,
-      fill: '#FFFFFF',
+      fill: 'var(--track-paper, #FFFFFF)',
       stroke: '#555E68',
       'stroke-width': 0.036,
     }, staticRotLayer);
@@ -275,7 +279,7 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
         cx: cx + 0.5,
         cy: cy + 0.5,
         r: 0.58,
-        fill: pal.fill,
+        fill: tableFill(color),
         stroke: '#3D444C',
         'stroke-width': 0.036,
       }, staticRotLayer);
@@ -286,7 +290,7 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
     const pal = PIECE_PALETTE[color];
     el('polygon', {
       points: COLOR_META[color].trianglePoints,
-      fill: pal.fill,
+      fill: tableFill(color),
       stroke: '#46505A',
       'stroke-width': 0.028,
       'stroke-linejoin': 'round',
@@ -656,6 +660,14 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
     }, 2400);
   };
 
+  // Elimination modes use the entire outer ring, including the cell that
+  // normally turns into the home lane at position 51.
+  let arena = false;
+  const trackIndex = (c, pos) => arena && pos === 51
+    ? (COLOR_META[c].startIndex + pos) % 52 : getGlobalTrackIndex(c, pos);
+  const coords = (c, i, pos) => arena && pos === 51
+    ? MAIN_TRACK[trackIndex(c, pos)].map(v => v + 0.5) : getTokenGridCoords(c, i, pos);
+
   const computeCellStacks = (state, legalKeys = null) => {
     const groups = new Map();
     const sameColorStacks = new Map();
@@ -665,7 +677,7 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
       for (let i = 0; i < limit; i += 1) {
         const pos = state.tokens[color][i];
         if (pos < 0 || pos >= FINISH_POS) continue;
-        const gIdx = getGlobalTrackIndex(color, pos);
+        const gIdx = trackIndex(color, pos);
         const key = gIdx !== null ? `T:${gIdx}` : `H:${color}:${pos}`;
         if (!groups.has(key)) groups.set(key, []);
         groups.get(key).push({ color, tokenIndex: i, pos, gIdx });
@@ -735,7 +747,7 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
     if (key === lastLastMoveKey) return;
     lastLastMoveKey = key;
     lastMoveLayer.innerHTML = '';
-    if (state.phase === 'playing' && state.currentColor) {
+    if (state.phase === 'playing' && state.currentColor && !state.strategy?.simultaneous) {
       const yardCenters = {
         ruby: [3, 3],
         emerald: [12, 3],
@@ -773,7 +785,7 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
     const { color, fromPos, toPos, tokenIndex } = state.lastMove;
     const pal = PIECE_PALETTE[color];
     if (fromPos >= 0 && fromPos < FINISH_POS) {
-      const [fx, fy] = rot(...getTokenGridCoords(color, tokenIndex, fromPos));
+      const [fx, fy] = rot(...coords(color, tokenIndex, fromPos));
       el('rect', {
         x: fx - 0.43,
         y: fy - 0.43,
@@ -788,7 +800,7 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
       }, lastMoveLayer);
     }
     if (toPos >= 0 && toPos < FINISH_POS) {
-      const [tx, ty] = rot(...getTokenGridCoords(color, tokenIndex, toPos));
+      const [tx, ty] = rot(...coords(color, tokenIndex, toPos));
       el('rect', {
         x: tx - 0.45,
         y: ty - 0.45,
@@ -823,8 +835,9 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
     setPreviewedPin(`${color}-${move.tokenIndex}`);
     const pal = PIECE_PALETTE[color];
     const pts = [
-      rot(...getTokenGridCoords(color, move.tokenIndex, move.fromPos)),
-      ...getMovePathCoords(color, move.tokenIndex, move.fromPos, move.toPos).map(([px, py]) => rot(px, py)),
+      rot(...coords(color, move.tokenIndex, move.fromPos)),
+      ...(move.arena ? move.path.map(pos => coords(color, move.tokenIndex, pos))
+        : getMovePathCoords(color, move.tokenIndex, move.fromPos, move.toPos)).map(([px, py]) => rot(px, py)),
     ];
     if (pts.length >= 2) {
       const d = pts.map(([px, py], i) => `${i === 0 ? 'M' : 'L'}${px.toFixed(2)},${py.toFixed(2)}`).join(' ');
@@ -891,7 +904,7 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
     for (const move of legalMoves) {
       const key = `${color}-${move.tokenIndex}`;
       const pos = state.tokens[color][move.tokenIndex];
-      const [bx, by] = rot(...getTokenGridCoords(color, move.tokenIndex, pos));
+      const [bx, by] = rot(...coords(color, move.tokenIndex, pos));
       const defaultOff = pos < 0
         ? { dx: 0, dy: 0.16, scale: 0.84, cellCount: 1 }
         : { dx: 0, dy: 0, scale: 0.96, cellCount: 1 };
@@ -1054,7 +1067,8 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
       const [rcx, rcy] = rot(...yardCenters[color]);
       const isLeft = rcx < 7.5;
       const isTop = rcy < 7.5;
-      const isCurrent = state.phase === 'playing' && state.currentColor === color;
+      const isCurrent = state.phase === 'playing' && (state.strategy?.simultaneous
+        ? !state.strategy.out.includes(color) && !state.strategy.locked.includes(color) : state.currentColor === color);
       const isMine = callbacks.isSeatMine ? Boolean(callbacks.isSeatMine(color)) : false;
       const crownSvg = callbacks.getCornerCrownSvg ? callbacks.getCornerCrownSvg(color) : '';
       const labelText = callbacks.getSeatLabel ? callbacks.getSeatLabel(color) : COLOR_META[color].name;
@@ -1113,7 +1127,7 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
     // 0. Same-color stack count badges on crowded track/home cells.
     if (!animating) {
       for (const st of colorStacks) {
-        const [bx, by] = rot(...getTokenGridCoords(st.color, 0, st.pos));
+        const [bx, by] = rot(...coords(st.color, 0, st.pos));
         const pal = PIECE_PALETTE[st.color];
         el('rect', {
           x: bx + 0.14,
@@ -1206,7 +1220,7 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
         if (!isTokenShielded(state, c, i)) continue;
         const pos = state.tokens?.[c]?.[i];
         if (pos === undefined || pos < 0 || pos >= 51) continue;
-        const [sx, sy] = rot(...getTokenGridCoords(c, i, pos));
+        const [sx, sy] = rot(...coords(c, i, pos));
         el('circle', {
           cx: sx,
           cy: sy,
@@ -1335,7 +1349,19 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
     }
   };
 
+  const closedLayer = el('g', { 'pointer-events': 'none' }, staticRotLayer);
+  let ringSize = 52;
   const render = (state, legalMoves = [], canInteract = false, renderOpts = {}) => {
+    arena = !!state.strategy?.arena;
+    if ((state.openCells?.length ?? 52) !== ringSize) {
+      ringSize = state.openCells?.length ?? 52;
+      closedLayer.innerHTML = '';
+      if (state.openCells) MAIN_TRACK.forEach(([x, y], i) => {
+        if (state.openCells.includes(i)) return;
+        el('rect', { x, y, width: 1, height: 1, fill: '#475569', opacity: 0.88 }, closedLayer);
+        el('path', { d: 'M' + (x + .25) + ' ' + (y + .75) + 'l.5 -.5', stroke: '#fff', 'stroke-width': .07 }, closedLayer);
+      });
+    }
     const showLegalEmphasis = Boolean(canInteract && legalMoves.length > 0 && !animating);
     const legalKeys = new Set(
       showLegalEmphasis ? legalMoves.map((m) => `${state.currentColor}-${m.tokenIndex}`) : []
@@ -1350,9 +1376,9 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
       const seatActive = state.seats[color].type !== 'empty';
       for (let i = 0; i < TOKENS_PER_PLAYER; i += 1) {
         const key = `${color}-${i}`;
-        const activeInFormat = i < limit;
+        const activeInFormat = i < limit && (!state.strategy || state.tokens[color][i] >= 0);
         const pos = state.tokens[color][i];
-        const [bx, by] = rot(...getTokenGridCoords(color, i, pos));
+        const [bx, by] = rot(...coords(color, i, pos));
         const defaultOff = pos < 0
           ? { dx: 0, dy: 0.16, scale: 0.84, cellCount: 1 }
           : { dx: 0, dy: 0, scale: pos === FINISH_POS ? 0.64 : 0.96, cellCount: 1 };
@@ -1385,7 +1411,7 @@ export function createBoardRenderer(container, onTokenSelect, callbacks = {}) {
     for (const item of entries) {
       const node = tokenNodes.get(item.key);
       if (!node) continue;
-      if (!item.activeInFormat || (!item.seatActive && state.phase !== 'lobby')) {
+      if (!item.activeInFormat || (!item.seatActive && (state.strategy || state.phase !== 'lobby'))) {
         if (lastTokenStates.get(item.key) !== 'hidden') {
           lastTokenStates.set(item.key, 'hidden');
           node.style.display = 'none';

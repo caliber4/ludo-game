@@ -226,7 +226,7 @@ const DEFAULT_BOT_STYLE_BY_COLOR = {
 export const MAX_CHARGE = 3;
 /** Everyone starts with this much of the Focus Roll meter filled. */
 const START_CHARGE = 2;
-/** Meter gained by a player whose piece is captured. Making a capture, a dead roll or a miss by one gives 1. */
+/** Meter gained by a player whose piece is captured. A dead roll or a miss by one gives 1. */
 const CAPTURED_CHARGE = 2;
 
 // Lock this in at kickoff so a later departure cannot change the finish condition.
@@ -235,6 +235,7 @@ export function getSprintPieceCount(playerCount) {
 }
 
 export function getFormatTokenCount(state) {
+  if (state?.strategy) return state.strategy.pieces;
   return state?.rules?.matchFormat === 'sprint' ? state.sprintPieces || 2 : TOKENS_PER_PLAYER;
 }
 
@@ -797,6 +798,10 @@ export function resetToLobby(state) {
   const next = cloneState(state);
   ensureExtendedState(next);
   next.phase = 'lobby';
+  delete next.strategy;
+  delete next.strategyPrivate;
+  delete next.myPick;
+  delete next.myTarget;
   delete next.sprintPieces;
   next.rushLastRound = false;
   next.tokens = createFreshTokens(next.rules.matchFormat);
@@ -1132,14 +1137,14 @@ function drawFromSmoothBag(next, color, rand) {
 
 /**
  * How strongly lively dice lean toward each kind of roll (1 = plain chance).
- * Tuned with tests/tools/balance-sim.mjs. An ordinary capture gets no lean of its own: that made
+ * Tuned with tests/tools/balance-sim.mjs. Captures get no lean of their own: that made
  * matches longer and felt like the dice were hunting someone.
  */
 const LIVELY = {
   wasted: 0.4,
   // Thrill: scaled by how much excitement the match needs right now
-  catchLeader: 0.4,
-  revenge: 0.25,
+  catchLeader: 0,
+  revenge: 0,
   escape: 0.4,
   doubleSix: 2.2,
   // Progress
@@ -2360,7 +2365,6 @@ export function applyMove(state, tokenIndex, rng = null) {
   if (madeCapture) {
     next.telemetry.captureStreak[color] = (next.telemetry.captureStreak[color] || 0) + 1;
     next.director.turnsSinceEvent = 0;
-    awardCharge(next, color, 1);
   }
 
   const finishedNow = chosen.finishes || (mysteryEvent && mysteryEvent.extraToPos === FINISH_POS);
@@ -2653,12 +2657,21 @@ export function finishInactiveMatch(state) {
   }
   const next = cloneState(state);
   ensureExtendedState(next);
-  const unfinished = next.turnOrder.filter((c) => !next.rankings.includes(c));
+  const eliminated = next.strategy?.out || [];
+  const unfinished = next.turnOrder.filter((c) => !next.rankings.includes(c) && !eliminated.includes(c));
   const activeUnfinished = unfinished.filter((c) => !next.seats[c]?.away);
   if (activeUnfinished.length > 1 || (next.rankings.length === 0 && activeUnfinished.length > 0)) {
     return { state, error: 'Active players remain.', event: null };
   }
-  if (next.rules.matchFormat === 'rush') {
+  if (next.strategy) {
+    const score = c => next.strategy.arena
+      ? next.tokens[c].filter(p => p >= 0).length
+      : next.tokens[c].reduce((sum, p) => sum + Math.max(0, p), 0);
+    next.rankings = [...unfinished.sort((a, b) => score(b) - score(a)), ...eliminated.slice().reverse()];
+    next.strategyPrivate = { picks: {}, targets: {} };
+    next.currentColor = next.rankings[0];
+    next.strategy.winners = unfinished.filter(c => score(c) === score(next.currentColor));
+  } else if (next.rules.matchFormat === 'rush') {
     next.rankings = rankRushByScore(next);
   } else {
     const byProgress = (a, b) => getPlayerProgress(next, b) - getPlayerProgress(next, a);
@@ -2684,6 +2697,7 @@ export function finishInactiveMatch(state) {
           ? `${winner} wins. Remaining player went offline, so the match ended.`
           : `${winner} wins. Opponent went offline.`,
   };
+  if (next.strategy?.winners?.length > 1) event.message = 'Shared first place. Remaining players went offline.';
   next.telemetry.stakes = getRollStakes(next, winnerColor);
   next.lastEvent = event;
   next.seq += 1;
@@ -2796,7 +2810,6 @@ function applyMoveFast(state, color, move) {
 
   if (move.captures.length > 0) {
     next.capturesCount[color] = (next.capturesCount[color] || 0) + move.captures.length;
-    awardCharge(next, color, 1);
     for (const hit of move.captures) {
       next.tokens[hit.color][hit.tokenIndex] = -1;
       if (next.rules?.chargeEnabled) {

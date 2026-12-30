@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
     <title>Ludo Pro for Free4Talk</title>
-    <link rel="icon" type="image/png" href="./icon.png?v=20261229c" />
-    <link rel="stylesheet" href="./styles.css?v=20261229c" />
+    <link rel="icon" type="image/png" href="./icon.png?v=20261230p" />
+    <link rel="stylesheet" href="./styles.css?v=20261230p" />
   </head>
   <body>
     <a class="skip-link" href="#board-heading">Skip to board</a>
@@ -29,12 +29,20 @@
             </div>
             <div class="brand-meta">
               <p class="conn-status" id="conn-status" aria-live="polite">Connecting…</p>
-              <p class="brand-credit">Built by kidnapper</p>
+              <p class="brand-credit">Built by <strong>kidnapper</strong></p>
             </div>
           </div>
         </div>
 
         <nav class="header-actions" aria-label="Game controls">
+          <button type="button" class="tool-btn" id="btn-performance" aria-pressed="false" aria-label="Performance mode" hidden>
+            <span class="btn-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
+                <path d="M14 2 4 14h7l-1 8 10-12h-7z"/>
+              </svg>
+            </span>
+            <span class="tool-label">Performance</span>
+          </button>
           <button type="button" class="tool-btn" id="btn-sound" aria-pressed="false" aria-label="Mute sound">
             <span class="btn-icon" aria-hidden="true" id="sound-icon"></span>
             <span class="tool-label" id="sound-label">Sound</span>
@@ -156,6 +164,10 @@
               </button>
             </div>
 
+            <div id="strategy-controls" hidden>
+              <div id="strategy-prompt" role="status"></div>
+              <div id="strategy-actions" role="group" aria-label="Strategy actions"></div>
+            </div>
             <div class="move-picker" id="move-picker" role="group" aria-label="Choose a piece to move" hidden></div>
 
             <div class="turn-status-row">
@@ -245,6 +257,16 @@
                   <button type="button" class="preset-btn" data-format="sprint" aria-pressed="false">Sprint</button>
                   <button type="button" class="preset-btn" data-format="rush" aria-pressed="false">5 minutes</button>
                 </div>
+                <label class="strategy-select" for="strategy-mode">
+                  <span>More games</span>
+                  <select id="strategy-mode" class="rule-select">
+                    <option value="">Choose a game</option>
+                    <option value="teams">Team match · 4 players · dice</option>
+                  </select>
+                </label>
+                <div class="game-help-row">
+                  <button type="button" class="secondary-btn" id="btn-how" aria-haspopup="dialog" aria-controls="rules-dialog">How to play</button>
+                </div>
                 <p class="panel-note" id="format-note"></p>
                 <p class="panel-note" id="dice-note">Dice lean towards comebacks and lively moments. Everyone gets the same mix of numbers.</p>
               </div>
@@ -257,7 +279,7 @@
               <details class="rules-accordion" id="rules-accordion">
                 <summary class="rules-accordion-summary">
                   <span>More rules</span>
-                  <span class="rules-summary-pill" id="rules-summary-pill">20s turns</span>
+                  <span class="rules-summary-pill" id="rules-summary-pill">12s turns</span>
                 </summary>
                 <fieldset class="rules-fieldset" id="rules-fieldset">
                   <legend class="sr-only">More rules</legend>
@@ -273,10 +295,7 @@
                     <input type="checkbox" id="opt-first-winner" />
                     <span>End the match at first place</span>
                   </label>
-                  <label class="toggle-row" for="opt-team-mode">
-                    <input type="checkbox" id="opt-team-mode" />
-                    <span>Teams: Red and Yellow against Green and Blue</span>
-                  </label>
+                  <input type="checkbox" id="opt-team-mode" hidden />
                   <label class="toggle-row" for="opt-seats-locked">
                     <input type="checkbox" id="opt-seats-locked" />
                     <span>Lock seats</span>
@@ -343,6 +362,23 @@
           <span class="dialog-turn-text" id="rules-turn-text"></span>
           <button type="button" class="primary-btn" id="btn-rules-turn">Back to board</button>
         </div>
+        <section class="play-guide" aria-labelledby="guide-name">
+          <h3 id="guide-name" aria-live="polite"></h3>
+          <p id="guide-meta"></p>
+          <div class="guide-section"><h4>Goal</h4><p id="guide-goal"></p></div>
+          <div class="guide-section"><h4>How to play</h4><ol id="guide-action"></ol></div>
+          <figure class="guide-example">
+            <div id="guide-demo" aria-hidden="true"></div>
+            <figcaption><strong>Example</strong><span id="guide-example"></span></figcaption>
+          </figure>
+        </section>
+        <details id="guide-more">
+          <summary>Full rules</summary>
+        <section id="strategy-guide" hidden>
+          <h3 class="dialog-subhead" id="strategy-title"></h3>
+          <p id="strategy-instructions" class="rules-summary-note"></p>
+        </section>
+        <div id="dice-guide">
         <h3 class="dialog-subhead">Core rules</h3>
         <div class="rules-visual-grid">
           <div class="rules-visual-card">
@@ -405,7 +441,7 @@
 
         <h3 class="dialog-subhead">Focus Roll</h3>
         <ul class="rules-list">
-          <li>The three bars on each picture fill up as you play: one bar for capturing a piece, for a roll with no move, or for a miss by one, and two for losing a piece.</li>
+          <li>The three bars on each picture fill up as you play: one bar for a roll with no move or a miss by one, and two for losing a piece.</li>
           <li>When all three are full, you can roll two different numbers and keep one. Use it now, or save it for a capture or an escape.</li>
           <li>If neither number can move, you keep your Focus Roll. Everyone starts with two bars.</li>
         </ul>
@@ -427,7 +463,7 @@
         </ul>
 
         <h3 class="dialog-subhead">Fair dice</h3>
-        <p class="rules-summary-note">Everyone is dealt the same mix of numbers, with extra 5s and 6s once the match gets going. The order leans to keep games lively: early 6s bring pieces out, trailing players get comeback chances, and there is a small lean towards catching the leader or getting revenge. Other captures get no help from the dice. Near the finish, whoever is ahead rolls plain dice for home. A Focus Roll puts the number you leave back among your next ones, so it changes the order of your numbers, not the mix. No roll is ever certain, and the same rules apply to every seat, including bots.</p>
+        <p class="rules-summary-note">Everyone is dealt the same mix of numbers, with extra 5s and 6s once the match gets going. The order leans to keep games lively: early 6s bring pieces out, and trailing players get comeback and escape chances. Captures get no help from the dice. Near the finish, whoever is ahead rolls plain dice for home. A Focus Roll puts the number you leave back among your next ones, so it changes the order of your numbers, not the mix. No roll is ever certain, and the same rules apply to every seat, including bots.</p>
 
         <h3 class="dialog-subhead">Shortcuts</h3>
         <div class="rules-keys">
@@ -436,6 +472,8 @@
           <span><kbd>1</kbd>–<kbd>4</kbd> Pick a piece or number</span>
           <span><kbd>Esc</kbd> Close</span>
         </div>
+        </div>
+        </details>
       </div>
     </dialog>
 
@@ -475,6 +513,9 @@
             <select id="set-theme" class="rule-select">
               <option value="dark" selected>Dark</option>
               <option value="light">Light</option>
+              <option value="wood">Classic Wood</option>
+              <option value="midnight">Midnight</option>
+              <option value="oled">OLED Black</option>
             </select>
           </label>
           <label class="select-row" for="set-rotation">
@@ -489,6 +530,7 @@
           <label class="select-row" for="opt-turn-timer">
             <span>Turn timer</span>
             <select id="opt-turn-timer" name="turn-timer" class="rule-select">
+              <option value="8" hidden disabled>8 seconds</option>
               <option value="10">10 seconds</option>
               <option value="12" selected>12 seconds</option>
               <option value="15">15 seconds</option>
@@ -496,6 +538,15 @@
               <option value="30">30 seconds</option>
               <option value="0">Relaxed (2 minutes)</option>
             </select>
+          </label>
+          <label class="toggle-row" for="set-performance">
+            <input type="checkbox" id="set-performance" />
+            <span>Performance mode</span>
+          </label>
+          <p class="panel-note">Skip animations and replace board photos with initials on this device.</p>
+          <label class="toggle-row" for="set-performance-shortcut">
+            <input type="checkbox" id="set-performance-shortcut" checked />
+            <span>Show Performance button in header</span>
           </label>
           <label class="toggle-row" for="set-callouts">
             <input type="checkbox" id="set-callouts" checked />
@@ -615,6 +666,6 @@
 
     <div class="sr-only" id="live-announcer" aria-live="polite" aria-atomic="true"></div>
 
-    <script type="module" src="./js/app.js?v=20261229c"></script>
+    <script type="module" src="./js/app.js?v=20261230p"></script>
   </body>
 </html>
